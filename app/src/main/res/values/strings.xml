@@ -73,7 +73,7 @@
     <string name="delete_writing_title">删除作品</string>
     <string name="delete_writing_message">确定删除《%1$s》吗？本地作品、章节、正文和图片资源将被清除；原始导入文件不会被修改。</string>
     <string name="library_load_failed">加载书架失败，请稍后重试</string>
-    <string name="book_progress">已读 %1$d%%</string>
+    <string name="book_progress">已读 %1$.2f%%</string>
 
     <!-- 写作书架 -->
     <string name="writing_subtitle">草稿与作品</string>
@@ -184,7 +184,7 @@
     <string name="reader_retry">重试</string>
     <string name="reader_empty_title">这本书没有正文</string>
     <string name="reader_empty_desc">应用内部正文为空，无法显示内容。</string>
-    <string name="reader_progress">已读 %1$d%%</string>
+    <string name="reader_progress">%1$.2f%%</string>
     <string name="reader_continuous_mode">连续滚动</string>
     <string name="reader_save_failed">阅读位置保存失败：%1$s</string>
 
@@ -192,8 +192,10 @@
     <string name="reader_directory">目录</string>
     <string name="reader_notes">笔记</string>
     <string name="reader_settings">设置</string>
+    <string name="reader_lock">锁定</string>
     <string name="reader_close">关闭</string>
     <string name="reader_directory_title">目录</string>
+    <string name="reader_directory_chapter_count">共 %1$d 章</string>
     <string name="reader_directory_order_ascending">正序</string>
     <string name="reader_directory_order_descending">倒序</string>
     <string name="reader_directory_order_toggle">切换目录排序</string>

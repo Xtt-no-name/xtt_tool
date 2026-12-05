@@ -11,9 +11,9 @@ data class ReaderSettings(
     val lineHeightSp: Float = DEFAULT_LINE_HEIGHT_SP,
     val paragraphSpacingDp: Float = DEFAULT_PARAGRAPH_SPACING_DP,
     val horizontalPaddingDp: Float = DEFAULT_HORIZONTAL_PADDING_DP,
-    val showCommentBubbles: Boolean = true,
-    val showChapterCommentEntry: Boolean = true,
-    val enableLongPressMenu: Boolean = true,
+    val showCommentBubbles: Boolean = false,
+    val showChapterCommentEntry: Boolean = false,
+    val enableLongPressMenu: Boolean = false,
 ) {
     fun normalized(): ReaderSettings {
         val fontSize = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)

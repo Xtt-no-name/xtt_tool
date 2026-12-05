@@ -569,35 +569,64 @@ fun SettingsIcon(modifier: Modifier = Modifier.size(24.dp), tint: Color = LocalC
     }
 }
 
-/** 正序目录：向上箭头 + 三条渐短列表线。 */
+/** 正序目录：向下箭头 + 上短下长三条列表线，表示从上到下由第一章到最后一章。 */
 @Composable
 fun SortAscendingIcon(modifier: Modifier = Modifier.size(20.dp), tint: Color = LocalContentColor.current) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
         val stroke = 1.7.dp.toPx()
-        drawLine(tint, Offset(w * 0.64f, h * 0.78f), Offset(w * 0.64f, h * 0.22f), stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.50f, h * 0.36f), Offset(w * 0.64f, h * 0.22f), stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.78f, h * 0.36f), Offset(w * 0.64f, h * 0.22f), stroke, cap = StrokeCap.Round)
-        listOf(0.32f to 0.44f, 0.50f to 0.50f, 0.68f to 0.56f).forEach { (y, endX) ->
-            drawLine(tint, Offset(w * 0.18f, h * y), Offset(w * endX, h * y), stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.72f, h * 0.20f), Offset(w * 0.72f, h * 0.80f), stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.60f, h * 0.66f), Offset(w * 0.72f, h * 0.80f), stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.84f, h * 0.66f), Offset(w * 0.72f, h * 0.80f), stroke, cap = StrokeCap.Round)
+        listOf(0.26f to 0.36f, 0.50f to 0.50f, 0.74f to 0.64f).forEach { (y, endX) ->
+            drawLine(tint, Offset(w * 0.16f, h * y), Offset(w * endX, h * y), stroke, cap = StrokeCap.Round)
         }
     }
 }
 
-/** 倒序目录：向下箭头 + 三条渐短列表线。 */
+/** 倒序目录：向上箭头 + 上长下短三条列表线，表示从上到下由最后一章到第一章。 */
 @Composable
 fun SortDescendingIcon(modifier: Modifier = Modifier.size(20.dp), tint: Color = LocalContentColor.current) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
         val stroke = 1.7.dp.toPx()
-        drawLine(tint, Offset(w * 0.64f, h * 0.22f), Offset(w * 0.64f, h * 0.78f), stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.64f, h * 0.78f), stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.78f, h * 0.64f), Offset(w * 0.64f, h * 0.78f), stroke, cap = StrokeCap.Round)
-        listOf(0.32f to 0.44f, 0.50f to 0.50f, 0.68f to 0.56f).forEach { (y, endX) ->
-            drawLine(tint, Offset(w * 0.18f, h * y), Offset(w * endX, h * y), stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.72f, h * 0.80f), Offset(w * 0.72f, h * 0.20f), stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.60f, h * 0.34f), Offset(w * 0.72f, h * 0.20f), stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(w * 0.84f, h * 0.34f), Offset(w * 0.72f, h * 0.20f), stroke, cap = StrokeCap.Round)
+        listOf(0.26f to 0.64f, 0.50f to 0.50f, 0.74f to 0.36f).forEach { (y, endX) ->
+            drawLine(tint, Offset(w * 0.16f, h * y), Offset(w * endX, h * y), stroke, cap = StrokeCap.Round)
         }
+    }
+}
+
+/** 阅读界面锁定：线性锁体与锁梁。 */
+@Composable
+fun LockIcon(modifier: Modifier = Modifier.size(20.dp), tint: Color = LocalContentColor.current) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.7.dp.toPx()
+        val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.26f, h * 0.44f),
+            size = Size(w * 0.48f, h * 0.40f),
+            cornerRadius = CornerRadius(w * 0.08f),
+            style = line,
+        )
+        drawArc(
+            color = tint,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(w * 0.34f, h * 0.16f),
+            size = Size(w * 0.32f, h * 0.36f),
+            style = line,
+        )
+        drawCircle(tint, radius = w * 0.045f, center = Offset(w * 0.50f, h * 0.60f))
+        drawLine(tint, Offset(w * 0.50f, h * 0.63f), Offset(w * 0.50f, h * 0.72f), stroke, cap = StrokeCap.Round)
     }
 }
 

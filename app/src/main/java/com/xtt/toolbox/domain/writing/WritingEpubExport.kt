@@ -43,8 +43,17 @@ h1.chapter-title { text-align: center; font-size: 1.5em; margin: 1em 0; }
     ): ByteArray {
         val chapters = document.document.chapters.sortedBy { it.order }
         val resourceFiles = mutableMapOf<String, String>()
+        val assignedImageIds = mutableSetOf<String>()
         val chapterDocs = chapters.mapIndexed { index, chapter ->
-            chapterDocument(document, chapter, index + 1, resourceBytes, resourceFiles)
+            chapterDocument(
+                document = document,
+                chapter = chapter,
+                index = index + 1,
+                isLastChapter = index == chapters.lastIndex,
+                assignedImageIds = assignedImageIds,
+                resourceBytes = resourceBytes,
+                resourceFiles = resourceFiles,
+            )
         }
         val bookId = "urn:uuid:${UUID.randomUUID()}"
         val modified = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
@@ -127,6 +136,8 @@ ${chapterDocs.joinToString("\n") {
         document: WritingDocument,
         chapter: com.xtt.toolbox.data.model.Chapter,
         index: Int,
+        isLastChapter: Boolean,
+        assignedImageIds: MutableSet<String>,
         resourceBytes: Map<String, ByteArray>,
         resourceFiles: MutableMap<String, String>,
     ): ChapterDocument {
@@ -142,11 +153,13 @@ ${chapterDocs.joinToString("\n") {
         }
         val body = raw.substring(bodyStart)
         val bodyAbsolute = chapter.startOffset + bodyStart
+        val includeEnd = isLastChapter || chapter.startOffset == chapter.endOffset
         val images = document.document.blocks
-            .filter {
-                it.type == BookBlockType.IMAGE &&
-                    it.startOffset >= chapter.startOffset &&
-                    it.startOffset <= chapter.endOffset
+            .filter { block ->
+                block.type == BookBlockType.IMAGE &&
+                    block.startOffset >= chapter.startOffset &&
+                    (if (includeEnd) block.startOffset <= chapter.endOffset else block.startOffset < chapter.endOffset) &&
+                    assignedImageIds.add(block.blockId)
             }
             .sortedBy { it.startOffset }
             .mapNotNull { block ->

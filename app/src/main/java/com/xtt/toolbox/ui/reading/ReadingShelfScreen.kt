@@ -22,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.R
@@ -55,7 +57,7 @@ import com.xtt.toolbox.ui.components.EmptyStateCard
 import com.xtt.toolbox.ui.components.FolderIcon
 import com.xtt.toolbox.ui.components.ImportIcon
 import com.xtt.toolbox.ui.components.MoreVertIcon
-import com.xtt.toolbox.ui.components.ScreenNote
+import com.xtt.toolbox.ui.components.ModernProgressBar
 import com.xtt.toolbox.ui.components.SectionHeader
 import com.xtt.toolbox.ui.components.ViewModeToggle
 import com.xtt.toolbox.ui.shelf.BookOrganizationActionItems
@@ -66,7 +68,8 @@ import com.xtt.toolbox.ui.shelf.ShelfGroupGridTile
 import com.xtt.toolbox.ui.shelf.ShelfGroupNameDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupPickerDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupRow
-import kotlin.math.roundToInt
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 
 @Composable
 fun ReadingShelfScreen(
@@ -93,6 +96,7 @@ fun ReadingShelfScreen(
     var renamingGroup by remember { mutableStateOf<ShelfGroup?>(null) }
     var deletingGroup by remember { mutableStateOf<ShelfGroup?>(null) }
     var openedGroup by remember { mutableStateOf<ShelfGroup?>(null) }
+    val design = MaterialTheme.xttDesign
 
     val orderedBooks = ShelfActivityOrdering.orderedBooks(books)
     val shelfGroups = groups
@@ -122,12 +126,38 @@ fun ReadingShelfScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isGridView) 12.dp else 24.dp),
     ) {
         item(key = "bookshelf_header") {
-            SectionHeader(
-                title = stringResource(R.string.my_bookshelf),
-                trailing = {
+            if (design.isModern) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (isGridView) Modifier.padding(bottom = 12.dp) else Modifier,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.my_bookshelf),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (visibleBooks.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = "${visibleBooks.size} 册",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -150,8 +180,37 @@ fun ReadingShelfScreen(
                             onModeChange = { isGridView = it },
                         )
                     }
-                },
-            )
+                }
+            } else {
+                SectionHeader(
+                    title = stringResource(R.string.my_bookshelf),
+                    modifier = if (isGridView) Modifier.padding(bottom = 12.dp) else Modifier,
+                    trailing = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            AppIconButton(
+                                contentDescription = "新建分组",
+                                onClick = { createGroupVisible = true },
+                            ) {
+                                FolderIcon()
+                            }
+                            AppIconButton(
+                                contentDescription = stringResource(R.string.import_book),
+                                onClick = onImport,
+                                enabled = !importInProgress,
+                            ) {
+                                ImportIcon()
+                            }
+                            ViewModeToggle(
+                                isGrid = isGridView,
+                                onModeChange = { isGridView = it },
+                            )
+                        }
+                    },
+                )
+            }
         }
         if (entries.isEmpty()) {
             item(key = "empty_bookshelf") {
@@ -162,49 +221,56 @@ fun ReadingShelfScreen(
                 )
             }
         } else if (isGridView) {
-            item(key = "bookshelf_grid") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    entries.chunked(2).forEach { rowEntries ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            rowEntries.forEach { entry ->
-                                when (entry) {
-                                    is ShelfEntry.GroupItem -> ShelfGroupGridTile(
-                                        group = entry.group,
-                                        books = entry.books,
-                                        coverPaths = coverPaths,
-                                        onOpen = { openedGroup = entry.group },
-                                        onRename = { renamingGroup = entry.group },
-                                        onToggleHidden = {
-                                            onToggleGroupHidden(entry.group, !entry.group.isHidden)
-                                        },
-                                        onDelete = { deletingGroup = entry.group },
-                                        modifier = Modifier.weight(1f),
-                                    )
-
-                                    is ShelfEntry.BookItem -> BookTile(
-                                        book = entry.book,
-                                        coverPath = coverPaths[entry.book.bookId],
-                                        groups = shelfGroups,
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { onOpenBook(entry.book) },
-                                        onPickGroup = { groupPickerBook = entry.book },
-                                        onClearGroup = {
-                                            onAssignBookGroup(entry.book, null)
-                                        },
-                                        onToggleHidden = {
-                                            onToggleBookHidden(entry.book, !entry.book.isHidden)
-                                        },
-                                        onDelete = { pendingDelete = entry.book },
-                                    )
-                                }
-                            }
-                            if (rowEntries.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
+            val rows = entries.chunked(2)
+            items(
+                items = rows,
+                key = { rowEntries ->
+                    "grid-row-" + rowEntries.joinToString("|") { entry ->
+                        when (entry) {
+                            is ShelfEntry.GroupItem -> "g:${entry.group.groupId}"
+                            is ShelfEntry.BookItem -> "b:${entry.book.bookId}"
                         }
+                    }
+                },
+            ) { rowEntries ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    rowEntries.forEach { entry ->
+                        when (entry) {
+                            is ShelfEntry.GroupItem -> ShelfGroupGridTile(
+                                group = entry.group,
+                                books = entry.books,
+                                coverPaths = coverPaths,
+                                onOpen = { openedGroup = entry.group },
+                                onRename = { renamingGroup = entry.group },
+                                onToggleHidden = {
+                                    onToggleGroupHidden(entry.group, !entry.group.isHidden)
+                                },
+                                onDelete = { deletingGroup = entry.group },
+                                modifier = Modifier.weight(1f),
+                            )
+
+                            is ShelfEntry.BookItem -> BookTile(
+                                book = entry.book,
+                                coverPath = coverPaths[entry.book.bookId],
+                                groups = shelfGroups,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onOpenBook(entry.book) },
+                                onPickGroup = { groupPickerBook = entry.book },
+                                onClearGroup = {
+                                    onAssignBookGroup(entry.book, null)
+                                },
+                                onToggleHidden = {
+                                    onToggleBookHidden(entry.book, !entry.book.isHidden)
+                                },
+                                onDelete = { pendingDelete = entry.book },
+                            )
+                        }
+                    }
+                    if (rowEntries.size == 1) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -242,9 +308,6 @@ fun ReadingShelfScreen(
                     )
                 }
             }
-        }
-        item(key = "reading_note") {
-            ScreenNote(text = stringResource(R.string.reading_note))
         }
     }
 
@@ -360,6 +423,7 @@ private fun BookTile(
 ) {
     var menuExpanded by remember(book.bookId) { mutableStateOf(false) }
     val longClickLabel = stringResource(R.string.book_actions)
+    val design = MaterialTheme.xttDesign
 
     Box(modifier = modifier.fillMaxWidth()) {
         Card(
@@ -372,12 +436,14 @@ private fun BookTile(
                     onLongClick = { menuExpanded = true },
                     onClick = onClick,
                 ),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(
+                if (design.isModern) design.tileCornerRadius else 16.dp,
+            ),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
             border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                design.cardBorderWidth,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
             ),
         ) {
             Column(Modifier.padding(10.dp)) {
@@ -394,32 +460,56 @@ private fun BookTile(
                         modifier = Modifier.fillMaxSize(),
                         iconSize = 36.dp,
                     )
+                    if (book.isHidden) {
+                        HiddenBadge(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp),
+                        )
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
                     text = book.title,
                     style = MaterialTheme.typography.titleSmall,
+                    minLines = 2,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (book.isHidden) {
-                    Spacer(Modifier.height(4.dp))
-                    HiddenBadge()
-                }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = sourceLabel(book),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = progressLabel(book),
+                    text = sourceLabel(book),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Spacer(Modifier.height(if (design.isModern) 6.dp else 4.dp))
+                if (design.isModern) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ModernProgressBar(
+                            progress = progress(book),
+                            modifier = Modifier.weight(1f),
+                            height = 3.dp,
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = progressLabel(book),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = progressLabel(book),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
 
@@ -465,16 +555,19 @@ internal fun BookRow(
 ) {
     var menuExpanded by remember(book.bookId) { mutableStateOf(false) }
     val deleteDescription = stringResource(R.string.delete_book_action, book.title)
+    val design = MaterialTheme.xttDesign
     Box {
         Card(
             onClick = onClick,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(
+                if (design.isModern) design.tileCornerRadius else 16.dp,
+            ),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
             border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                design.cardBorderWidth,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
             ),
         ) {
             Row(
@@ -512,12 +605,36 @@ internal fun BookRow(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (design.isModern) {
+                        Spacer(Modifier.height(4.dp))
+                        ModernProgressBar(
+                            progress = progress(book),
+                            modifier = Modifier.fillMaxWidth(0.6f),
+                            height = 3.dp,
+                        )
+                    }
                 }
-                Text(
-                    text = stringResource(R.string.continue_reading),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                if (design.isModern) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.continue_reading),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.continue_reading),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 IconButton(
                     onClick = { menuExpanded = true },
                     modifier = Modifier.size(36.dp),
@@ -572,7 +689,7 @@ private fun progress(book: Book): Float =
 
 @Composable
 private fun progressLabel(book: Book): String {
-    val percent = (progress(book) * 100).roundToInt()
+    val percent = progress(book) * 100f
     return stringResource(R.string.book_progress, percent)
 }
 

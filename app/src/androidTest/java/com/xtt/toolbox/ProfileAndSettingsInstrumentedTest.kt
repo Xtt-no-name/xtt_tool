@@ -7,6 +7,7 @@ import com.xtt.toolbox.data.profile.LocalProfileStore
 import com.xtt.toolbox.data.search.SearchHistoryStore
 import com.xtt.toolbox.data.settings.AppSettingsStore
 import com.xtt.toolbox.data.settings.ThemeMode
+import com.xtt.toolbox.data.settings.UiStyle
 import com.xtt.toolbox.domain.reading.ReaderSettings
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -98,6 +99,24 @@ class ProfileAndSettingsInstrumentedTest {
         assertNotNull(profile.load().avatarFile)
         assertTrue(profile.load().avatarFile!!.length() > 0)
         assertTrue(profile.clearAvatar())
+    }
+
+    @Test
+    fun uiStyleAndPromptStatePersistAcrossStoreInstances() {
+        val settings = AppSettingsStore(context)
+        assertEquals(UiStyle.CLASSIC, settings.uiStyle.value)
+        assertFalse(settings.uiStylePromptCompleted.value)
+
+        settings.setUiStyle(UiStyle.MODERN)
+        settings.markUiStylePromptCompleted()
+        val reopened = AppSettingsStore(context)
+        assertEquals(UiStyle.MODERN, reopened.uiStyle.value)
+        assertTrue(reopened.uiStylePromptCompleted.value)
+
+        reopened.setUiStyle(UiStyle.CLASSIC)
+        val reopenedAgain = AppSettingsStore(context)
+        assertEquals(UiStyle.CLASSIC, reopenedAgain.uiStyle.value)
+        assertTrue(reopenedAgain.uiStylePromptCompleted.value)
     }
 
     @Test

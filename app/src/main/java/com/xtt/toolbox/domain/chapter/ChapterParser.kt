@@ -16,6 +16,10 @@ import com.xtt.toolbox.data.model.ChapterDetectionSource
  * - 序章 / 楔子 / 引子
  * - 第一卷 / 卷一
  * - Chapter 1 / CHAPTER 1
+ * - 番外 / 番外篇 / 外传 / 特别篇 / 完本感言 / 附录（含“番外篇第一章”等带编号形式）
+ *
+ * 番外等特殊标题必须优先按 [ChapterCandidate] 的普通章节边界处理，不参与
+ * 主干编号连续性诊断，也不按标题前缀与正文合并。
  *
  * 输出偏移量遵循 [TextOffsets]：UTF-16 code unit，基于规范化文本，start 包含、end 不包含。
  */

@@ -25,6 +25,7 @@ import com.xtt.toolbox.domain.importing.TxtImportException
 import com.xtt.toolbox.domain.importing.TxtImportPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -54,6 +55,8 @@ class EpubImportService(
             copyBounded(document.uri, temp)
             val parsed = try {
                 parser.parse(temp, document.displayName)
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: EpubParseException) {
                 throw TxtImportException(error.message ?: "EPUB 文件结构无效", cause = error)
             } catch (error: Throwable) {
@@ -114,6 +117,9 @@ class EpubImportService(
         val bookId = UUID.randomUUID().toString()
         val saved = try {
             contentStore.saveDocument(bookId, parsed.text, parsed.resources)
+        } catch (error: CancellationException) {
+            runCatching { contentStore.deleteBook(bookId) }
+            throw error
         } catch (error: Throwable) {
             return@withContext Result.failure(
                 TxtImportException("EPUB 正文或图片保存失败，未创建书籍", cause = error),
@@ -169,10 +175,15 @@ class EpubImportService(
             lastOpenedAt = null,
         )
 
+        var persisted = false
         val result = try {
-            repository.insertDocument(book, document)
+            withContext(NonCancellable) {
+                repository.insertDocument(book, document).also {
+                    if (it.isSuccess) persisted = true
+                }
+            }
         } catch (error: CancellationException) {
-            runCatching { contentStore.deleteBook(bookId) }
+            if (!persisted) runCatching { contentStore.deleteBook(bookId) }
             throw error
         } catch (error: Throwable) {
             Result.failure(error)

@@ -43,8 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import com.xtt.toolbox.MainActivity
 import com.xtt.toolbox.R
 import com.xtt.toolbox.data.AppContainerProvider
+import com.xtt.toolbox.ui.components.UiStylePickerDialog
 import com.xtt.toolbox.data.backup.BackupInfo
 import com.xtt.toolbox.data.importing.BookImportSelection
 import com.xtt.toolbox.data.importing.BookImportSelectionRouter
@@ -53,6 +55,7 @@ import com.xtt.toolbox.data.model.ShelfGroup
 import com.xtt.toolbox.data.model.ShelfType
 import com.xtt.toolbox.data.profile.AvatarImageState
 import com.xtt.toolbox.data.profile.AvatarLoader
+import com.xtt.toolbox.data.settings.UiStyle
 import com.xtt.toolbox.data.update.ReleaseNotes
 import com.xtt.toolbox.data.update.ReleaseNotesCatalog
 import com.xtt.toolbox.data.update.ReleaseNoticePolicy
@@ -91,6 +94,7 @@ import com.xtt.toolbox.ui.reading.ReadingSearchTopBar
 import com.xtt.toolbox.ui.reading.ReadingShelfScreen
 import com.xtt.toolbox.ui.settings.SettingsScreen
 import com.xtt.toolbox.ui.toolbox.ToolboxScreen
+import com.xtt.toolbox.ui.update.UpdateAvailableDialog
 import com.xtt.toolbox.ui.writing.NewWritingDialog
 import com.xtt.toolbox.ui.writing.ReadingBookPickerDialog
 import com.xtt.toolbox.ui.writing.WritingDetailScreen
@@ -165,8 +169,12 @@ fun AppRoot() {
     var showProfile by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showReadingSearch by rememberSaveable { mutableStateOf(false) }
+    var showUiStylePrompt by rememberSaveable { mutableStateOf(false) }
+    var uiStylePromptInitialized by rememberSaveable { mutableStateOf(false) }
     var readingSearchQuery by rememberSaveable { mutableStateOf("") }
     val themeMode by container.appSettingsStore.themeMode.collectAsState()
+    val uiStyle by container.appSettingsStore.uiStyle.collectAsState()
+    val uiStylePromptCompleted by container.appSettingsStore.uiStylePromptCompleted.collectAsState()
     val readerSettings by container.appSettingsStore.readerSettings.collectAsState()
     val searchHistoryEnabled by container.appSettingsStore.searchHistoryEnabled.collectAsState()
     val excludePunctuation by container.appSettingsStore.excludePunctuation.collectAsState()
@@ -224,8 +232,19 @@ fun AppRoot() {
         }
     }
 
-    LaunchedEffect(isHomeVisible) {
-        if (!isHomeVisible || releaseNotesNotice != null || availableUpdateNotice != null) {
+    LaunchedEffect(isHomeVisible, uiStylePromptCompleted, showUiStylePrompt) {
+        if (!isHomeVisible || showUiStylePrompt ||
+            releaseNotesNotice != null || availableUpdateNotice != null
+        ) {
+            return@LaunchedEffect
+        }
+        if (!uiStylePromptCompleted) {
+            if (!uiStylePromptInitialized) {
+                uiStylePromptInitialized = true
+                // 首次弹窗即预览推荐的新版风格；不标记完成，等待用户确认。
+                container.appSettingsStore.setUiStyle(UiStyle.MODERN)
+            }
+            showUiStylePrompt = true
             return@LaunchedEffect
         }
         if (!localNoticeChecked) {
@@ -247,7 +266,7 @@ fun AppRoot() {
     DisposableEffect(lifecycleOwner, writingEditorState.visible) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP && writingEditorState.visible) {
-                scope.launch { writingEditorViewModel.flush() }
+                writingEditorViewModel.flushOnStop()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -547,8 +566,17 @@ fun AppRoot() {
         }
     }
 
+    // 阅读器锁定时持续隐藏系统栏；退出阅读或解锁后恢复导航栏。
+    DisposableEffect(readerState.isVisible, readerState.isLocked) {
+        val host = activity as? MainActivity
+        host?.setReaderImmersiveLock(readerState.isVisible && readerState.isLocked)
+        onDispose { host?.setReaderImmersiveLock(false) }
+    }
     BackHandler(enabled = readerState.isVisible) {
-        if (readerState.activePanel != null) {
+        if (readerState.isLocked) {
+            // 锁定态优先解锁，不退出阅读器；侧边内划返回同样走系统 Back。
+            readerViewModel.unlock()
+        } else if (readerState.activePanel != null) {
             readerViewModel.closePanel()
         } else {
             readerViewModel.close()
@@ -776,6 +804,7 @@ fun AppRoot() {
                 onOpenPanel = readerViewModel::openPanel,
                 onClosePanel = readerViewModel::closePanel,
                 onToggleDirectoryOrder = readerViewModel::toggleDirectoryOrder,
+                onLock = readerViewModel::lock,
                 onSettingsChange = readerViewModel::updateSettings,
                 onAddBookmark = readerViewModel::addBookmark,
                 onAddPassageComment = readerViewModel::addPassageComment,
@@ -826,12 +855,14 @@ fun AppRoot() {
                 readerSettings = readerSettings,
                 onReaderSettingsChange = container.appSettingsStore::setReaderSettings,
                 searchHistoryEnabled = searchHistoryEnabled,
-                onSearchHistoryEnabledChange = { enabled ->
-                    container.appSettingsStore.setSearchHistoryEnabled(enabled)
-                    container.searchHistoryStore.setEnabled(enabled)
-                },
+                onSearchHistoryEnabledChange = container.appSettingsStore::setSearchHistoryEnabled,
                 showHiddenContent = showHiddenContent,
                 onShowHiddenContentChange = container.appSettingsStore::setShowHiddenContent,
+                uiStyle = uiStyle,
+                onUiStyleChange = { style ->
+                    container.appSettingsStore.setUiStyle(style)
+                    container.appSettingsStore.markUiStylePromptCompleted()
+                },
                 modifier = contentModifier,
             )
             showProfile -> ProfileScreen(
@@ -921,7 +952,10 @@ fun AppRoot() {
                             WritingEditorScreen(
                                 state = writingEditorState,
                                 callbacks = WritingEditorCallbacks(
-                                    onTextChange = writingEditorViewModel::onTextChange,
+                                    onTextChange = { text, start, end, composing ->
+                                        writingEditorViewModel.onTextChange(text, start, end, composing)
+                                    },
+                                    onTextChangeWithBias = writingEditorViewModel::onTextChange,
                                     onTitleChange = writingEditorViewModel::updateChapterTitle,
                                     onBack = writingEditorViewModel::close,
                                     onPreview = writingEditorViewModel::requestPreview,
@@ -1141,6 +1175,19 @@ fun AppRoot() {
         )
     }
 
+    if (showUiStylePrompt) {
+        UiStylePickerDialog(
+            selectedStyle = uiStyle,
+            onSelectStyle = { style ->
+                container.appSettingsStore.setUiStyle(style)
+            },
+            onConfirm = {
+                container.appSettingsStore.markUiStylePromptCompleted()
+                showUiStylePrompt = false
+            },
+        )
+    }
+
     releaseNotesNotice?.let { notes ->
         AlertDialog(
             onDismissRequest = {
@@ -1174,32 +1221,10 @@ fun AppRoot() {
             releaseNoticeStore.markAvailableVersionNotified(update.latestVersionCode)
             availableUpdateNotice = null
         }
-        AlertDialog(
-            onDismissRequest = dismissUpdate,
-            title = { Text("发现新版本 ${update.latestVersion}") },
-            text = {
-                Column {
-                    Text("当前版本：${update.currentVersion}（versionCode ${update.currentVersionCode}）")
-                    Text("最新版本：${update.latestVersion}（versionCode ${update.latestVersionCode}）")
-                    update.releaseNotes?.take(700)?.let { notes ->
-                        Text(notes)
-                    }
-                    Text("打开下载页后，APK 下载和安装由浏览器及 Android 系统确认，不会静默安装。")
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        dismissUpdate()
-                        if (!ExternalLinkLauncher.open(context, update.apkUrl)) {
-                            showMessage("无法打开下载链接，请访问 GitHub Release 页面")
-                        }
-                    },
-                ) { Text("查看更新") }
-            },
-            dismissButton = {
-                TextButton(onClick = dismissUpdate) { Text("关闭") }
-            },
+        UpdateAvailableDialog(
+            info = update,
+            onDismiss = dismissUpdate,
+            onMessage = showMessage,
         )
     }
 }

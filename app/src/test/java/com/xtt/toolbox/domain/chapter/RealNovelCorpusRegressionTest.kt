@@ -48,6 +48,21 @@ class RealNovelCorpusRegressionTest {
         assertCompleteAndOrdered(parsed)
     }
 
+    @Test
+    fun woZhenMeiXiangChongShengIncludesExtraChapters() {
+        val parsed = parse("我真没想重生（番外）.txt")
+        val titles = parsed.candidates.map { it.title }
+        assertTrue(titles.any { it.contains("番外篇第一章") })
+        assertTrue(titles.any { it.contains("番外篇1婚礼和婚戒") })
+        assertTrue(titles.any { it.contains("番外篇：十年") })
+        assertTrue(titles.any { it.contains("独立番外篇1") })
+        assertTrue(titles.any { it.contains("独立番外篇2") })
+        assertTrue(titles.any { it.contains("全订福利番外篇1") })
+        assertTrue(titles.any { it.contains("完本感言") })
+        assertTrue(titles.count { it.contains("番外") || it.contains("完本感言") } >= 12)
+        assertCompleteAndOrdered(parsed)
+    }
+
     private fun parse(name: String): ChapterParseResult {
         val file = File(corpus, name)
         assumeTrue("本地真实小说语料不存在：${file.absolutePath}", file.isFile)

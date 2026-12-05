@@ -107,7 +107,19 @@ object WritingChapterEditor {
         ).normalized()
     }
 
-    fun updateText(draft: WritingChapterDraft, text: String): WritingChapterDraft {
+    /**
+     * 用整段文本替换草稿。
+     *
+     * shiftAnchorAtEditStart 表示本次编辑发生在图片上方的文本分片：当插入位置恰好等于
+     * 图片锚点时，锚点必须随插入向后移动，保证新行留在图片上方；默认 false 保持原有
+     * “锚点之前的插入不移动锚点”语义，兼容已有调用方。
+     */
+    fun updateText(
+        draft: WritingChapterDraft,
+        text: String,
+        shiftAnchorAtEditStart: Boolean = false,
+        editOffset: Int? = null,
+    ): WritingChapterDraft {
         val old = draft.normalized()
         val newlineCount = if (text.isEmpty()) 1 else text.count { it == '\n' } + 1
         val types = List(newlineCount) { index ->
@@ -118,7 +130,13 @@ object WritingChapterEditor {
             text = text,
             lineTypes = types,
             spans = adjustSpans(old, text),
-            images = adjustImageAnchors(old.text, text, old.images),
+            images = adjustImageAnchors(
+                oldText = old.text,
+                newText = text,
+                images = old.images,
+                shiftAnchorAtEditStart = shiftAnchorAtEditStart,
+                editOffset = editOffset,
+            ),
         ).normalized()
     }
 
@@ -162,6 +180,7 @@ object WritingChapterEditor {
         start: Int,
         end: Int,
         replacement: String,
+        shiftAnchorAtEditStart: Boolean = false,
     ): WritingChapterDraft {
         val normalized = draft.normalized()
         val from = start.coerceIn(0, normalized.text.length)
@@ -177,6 +196,8 @@ object WritingChapterEditor {
         return updateText(
             normalized.copy(lineTypes = lineTypes),
             text,
+            shiftAnchorAtEditStart = shiftAnchorAtEditStart,
+            editOffset = from,
         )
     }
 
@@ -318,12 +339,18 @@ object WritingChapterEditor {
         oldText: String,
         newText: String,
         images: List<WritingChapterImage>,
+        shiftAnchorAtEditStart: Boolean,
+        editOffset: Int? = null,
     ): List<WritingChapterImage> {
         var prefix = 0
         while (prefix < oldText.length && prefix < newText.length &&
             oldText[prefix] == newText[prefix]
         ) {
             prefix++
+        }
+        if (shiftAnchorAtEditStart && editOffset != null) {
+            // 图片前后均为换行符等相同字符时，限制 prefix 不越过实际编辑点。
+            prefix = minOf(prefix, editOffset.coerceIn(0, oldText.length))
         }
         var suffix = 0
         while (suffix < oldText.length - prefix && suffix < newText.length - prefix &&
@@ -335,6 +362,10 @@ object WritingChapterEditor {
         val delta = newText.length - oldText.length
         return images.map { image ->
             val anchor = when {
+                // 图片上方分片在锚点处插入：锚点必须跟随插入后移，新行才留在图片上方。
+                shiftAnchorAtEditStart && image.anchor == prefix && image.anchor == oldEnd ->
+                    image.anchor + delta
+
                 image.anchor <= prefix -> image.anchor
                 image.anchor >= oldEnd -> image.anchor + delta
                 else -> prefix

@@ -1,7 +1,9 @@
 package com.xtt.toolbox.ui.shelf
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -36,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -49,6 +56,8 @@ import com.xtt.toolbox.ui.components.DeleteIcon
 import com.xtt.toolbox.ui.components.FolderIcon
 import com.xtt.toolbox.ui.components.MoreVertIcon
 import com.xtt.toolbox.ui.reading.BookCover
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 
 /** 动态分组封面：按传入顺序取前四个作品，不保存额外图片。 */
 @Composable
@@ -56,18 +65,36 @@ fun ShelfGroupCover(
     books: List<Book>,
     coverPaths: Map<String, String>,
     modifier: Modifier = Modifier,
+    emptyIconSize: Dp = 32.dp,
 ) {
+    val design = MaterialTheme.xttDesign
     val covers = books.take(4).map { coverPaths[it.bookId] }
+    val shape = RoundedCornerShape(if (design.isModern) 10.dp else 12.dp)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)),
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+            .then(
+                if (design.isModern) {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         when (covers.size) {
             0 -> FolderIcon(
-                modifier = Modifier.size(34.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.size(emptyIconSize),
+                tint = if (design.isModern) {
+                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                },
             )
 
             1 -> BookCover(
@@ -120,14 +147,25 @@ fun ShelfGroupCover(
 
 @Composable
 fun HiddenBadge(modifier: Modifier = Modifier) {
+    val design = MaterialTheme.xttDesign
     Text(
         text = "已隐藏",
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .clip(RoundedCornerShape(if (design.isModern) 5.dp else 6.dp))
+            .background(
+                if (design.isModern) {
+                    MaterialTheme.colorScheme.inverseSurface
+                } else {
+                    MaterialTheme.colorScheme.tertiaryContainer
+                },
+            )
             .padding(horizontal = 6.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onTertiaryContainer,
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.inverseOnSurface
+        } else {
+            MaterialTheme.colorScheme.onTertiaryContainer
+        },
     )
 }
 
@@ -195,65 +233,102 @@ fun ShelfGroupGridTile(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember(group.groupId) { mutableStateOf(false) }
-    Card(
-        onClick = onOpen,
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
-        ),
-    ) {
-        Column(Modifier.padding(10.dp)) {
-            ShelfGroupCover(
-                books = books,
-                coverPaths = coverPaths,
-                modifier = Modifier.fillMaxWidth().aspectRatio(0.72f),
-            )
-            Spacer(Modifier.size(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = group.name,
-                            modifier = Modifier.weight(1f, fill = false),
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 1,
+    val design = MaterialTheme.xttDesign
+    Box(modifier = modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    role = Role.Button,
+                    onLongClick = { menuExpanded = true },
+                    onClick = onOpen,
+                ),
+            shape = RoundedCornerShape(
+                if (design.isModern) design.tileCornerRadius else 16.dp,
+            ),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
+            border = androidx.compose.foundation.BorderStroke(
+                design.cardBorderWidth,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
+            ),
+        ) {
+            Column(Modifier.padding(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.72f),
+                ) {
+                    ShelfGroupCover(
+                        books = books,
+                        coverPaths = coverPaths,
+                        modifier = Modifier.fillMaxSize(),
+                        emptyIconSize = 34.dp,
+                    )
+                    if (group.isHidden) {
+                        HiddenBadge(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp),
                         )
-                        if (group.isHidden) {
-                            Spacer(Modifier.width(4.dp))
-                            HiddenBadge()
-                        }
                     }
-                    Spacer(Modifier.size(2.dp))
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = group.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "分组",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(if (design.isModern) 6.dp else 4.dp))
+                if (design.isModern) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "${books.size} 部作品",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
                     Text(
                         text = "${books.size} 部作品",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Box {
-                    IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        MoreVertIcon(Modifier.size(18.dp))
-                    }
-                    AppActionMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        GroupActionItems(
-                            group = group,
-                            onRename = { menuExpanded = false; onRename() },
-                            onToggleHidden = { menuExpanded = false; onToggleHidden() },
-                            onDelete = { menuExpanded = false; onDelete() },
-                        )
-                    }
-                }
             }
+        }
+        AppActionMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            GroupActionItems(
+                group = group,
+                onRename = { menuExpanded = false; onRename() },
+                onToggleHidden = { menuExpanded = false; onToggleHidden() },
+                onDelete = { menuExpanded = false; onDelete() },
+            )
         }
     }
 }
@@ -270,15 +345,18 @@ fun ShelfGroupRow(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember(group.groupId) { mutableStateOf(false) }
+    val design = MaterialTheme.xttDesign
     Card(
         onClick = onOpen,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(
+            if (design.isModern) design.tileCornerRadius else 16.dp,
+        ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
         border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+            design.cardBorderWidth,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
         ),
     ) {
         Row(
@@ -288,26 +366,39 @@ fun ShelfGroupRow(
             ShelfGroupCover(
                 books = books,
                 coverPaths = coverPaths,
-                modifier = Modifier.size(64.dp),
+                modifier = Modifier.size(width = 44.dp, height = 58.dp),
+                emptyIconSize = 22.dp,
             )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = group.name,
+                        modifier = Modifier.weight(1f, fill = false),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (group.isHidden) {
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         HiddenBadge()
                     }
                 }
-                Spacer(Modifier.size(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "${books.size} 部作品 · 分组",
+                    text = "分组",
                     style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${books.size} 部作品",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Box {
@@ -341,6 +432,7 @@ fun ShelfGroupNameDialog(
     onConfirm: (String) -> Unit,
 ) {
     var value by remember(initial) { mutableStateOf(initial) }
+    val design = MaterialTheme.xttDesign
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -364,7 +456,7 @@ fun ShelfGroupNameDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
         },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
     )
 }
 
@@ -376,6 +468,7 @@ fun ShelfGroupPickerDialog(
     onDismiss: () -> Unit,
     onSelect: (String?) -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("移动《$bookTitle》") },
@@ -413,7 +506,7 @@ fun ShelfGroupPickerDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
         },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
     )
 }
 
@@ -475,6 +568,7 @@ fun ShelfGroupDetailDialog(
     onDeleteBook: (Book) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -482,11 +576,15 @@ fun ShelfGroupDetailDialog(
         Surface(
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
             color = MaterialTheme.colorScheme.background,
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(
+                        start = if (design.isModern) 24.dp else 20.dp,
+                        end = 8.dp,
+                        top = 12.dp,
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -511,7 +609,7 @@ fun ShelfGroupDetailDialog(
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                            horizontal = 20.dp,
+                            horizontal = if (design.isModern) 24.dp else 20.dp,
                             vertical = 12.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -69,9 +69,17 @@ class InMemoryBookRepository(
     }
 
     override suspend fun deleteVolume(volumeId: String): Result<Unit> {
-        val list = volumes.values.firstOrNull { list -> list.any { it.volumeId == volumeId } }
+        val entry = volumes.entries.firstOrNull { (_, list) -> list.any { it.volumeId == volumeId } }
             ?: return Result.failure(IllegalStateException("分卷不存在"))
-        list.removeAll { it.volumeId == volumeId }
+        entry.value.removeAll { it.volumeId == volumeId }
+        val existingDoc = documents[entry.key]
+        if (existingDoc != null) {
+            documents[entry.key] = existingDoc.copy(
+                chapters = existingDoc.chapters.map { chapter ->
+                    if (chapter.volumeId == volumeId) chapter.copy(volumeId = null) else chapter
+                },
+            )
+        }
         return Result.success(Unit)
     }
 
@@ -94,7 +102,13 @@ class InMemoryBookRepository(
             return Result.failure(IllegalStateException("书籍不存在"))
         }
         _books.update { current ->
-            current.map { if (it.bookId == book.bookId) book else it }
+            current.map { existing ->
+                if (existing.bookId == book.bookId) {
+                    mergePreservingIndependentMetadata(existing, book)
+                } else {
+                    existing
+                }
+            }
         }
         documents[book.bookId] = document
         return Result.success(Unit)
@@ -109,7 +123,13 @@ class InMemoryBookRepository(
             ?: return Result.success(false)
         if (current.contentHash != expectedContentHash) return Result.success(false)
         _books.update { books ->
-            books.map { if (it.bookId == book.bookId) book else it }
+            books.map { existing ->
+                if (existing.bookId == book.bookId) {
+                    mergePreservingIndependentMetadata(existing, book)
+                } else {
+                    existing
+                }
+            }
         }
         documents[book.bookId] = document
         return Result.success(true)
@@ -154,4 +174,13 @@ class InMemoryBookRepository(
         }
         return Result.success(Unit)
     }
+
+    private fun mergePreservingIndependentMetadata(existing: Book, updated: Book): Book =
+        updated.copy(
+            groupId = existing.groupId,
+            isHidden = existing.isHidden,
+            readingPosition = existing.readingPosition,
+            createdAt = existing.createdAt,
+            lastOpenedAt = existing.lastOpenedAt,
+        )
 }

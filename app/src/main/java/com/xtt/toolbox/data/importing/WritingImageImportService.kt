@@ -15,6 +15,7 @@ import com.xtt.toolbox.domain.content.BookResourceKind
 import com.xtt.toolbox.domain.content.ImageFormatDetector
 import com.xtt.toolbox.domain.writing.WritingImageCropGeometry
 import com.xtt.toolbox.domain.writing.WritingImageCropRect
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
@@ -122,6 +123,9 @@ class WritingImageImportService(
                     kind = BookResourceKind.IMAGE,
                 )
                 Result.success(ImportedWritingImage(resource, bytes, target))
+            } catch (error: CancellationException) {
+                stagingFile?.delete()
+                throw error
             } catch (error: Throwable) {
                 stagingFile?.delete()
                 Result.failure(error)

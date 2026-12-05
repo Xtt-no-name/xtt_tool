@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class WritingUiState(
@@ -34,34 +36,45 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
 
     private val _uiState = MutableStateFlow(WritingUiState())
     val uiState: StateFlow<WritingUiState> = _uiState.asStateFlow()
+    private val operationMutex = Mutex()
+    private var detailSessionVersion = 0L
 
     fun open(bookId: String) {
+        val session = ++detailSessionVersion
         runOperation {
             val detail = catalog.load(bookId).getOrThrow()
+            if (session != detailSessionVersion) return@runOperation
             _uiState.update { it.copy(detail = detail, loading = false) }
             // 写作书架与阅读书架共用 lastOpenedAt 的历史活动排序。
             repository.touchLastOpenedAt(bookId).onFailure { error ->
-                _uiState.update {
-                    it.copy(message = error.message ?: "最近打开时间保存失败")
+                if (session == detailSessionVersion) {
+                    _uiState.update {
+                        it.copy(message = error.message ?: "最近打开时间保存失败")
+                    }
                 }
             }
         }
     }
 
     fun closeDetail() {
+        detailSessionVersion++
         _uiState.value = WritingUiState()
     }
 
     fun createBlank(title: String) {
+        val session = ++detailSessionVersion
         runOperation(busy = true) {
             val detail = catalog.createBlank(title).getOrThrow()
+            if (session != detailSessionVersion) return@runOperation
             _uiState.update { it.copy(detail = detail) }
         }
     }
 
     fun importExternal(uri: Uri) {
+        val session = ++detailSessionVersion
         runOperation(busy = true) {
             val detail = importService.import(uri.toString()).getOrThrow()
+            if (session != detailSessionVersion) return@runOperation
             _uiState.update {
                 it.copy(detail = detail, message = "导入完成：${detail.book.title}")
             }
@@ -69,8 +82,10 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun moveFromReading(bookId: String) {
+        val session = ++detailSessionVersion
         runOperation(busy = true) {
             val detail = library.moveToWriting(bookId).getOrThrow()
+            if (session != detailSessionVersion) return@runOperation
             _uiState.update {
                 it.copy(detail = detail, message = "已转入写作书架")
             }
@@ -78,8 +93,10 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun copyFromReading(bookId: String) {
+        val session = ++detailSessionVersion
         runOperation(busy = true) {
             val detail = library.copyToWriting(bookId).getOrThrow()
+            if (session != detailSessionVersion) return@runOperation
             _uiState.update {
                 it.copy(detail = detail, message = "已创建可编辑副本")
             }
@@ -105,12 +122,18 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun addChapter(title: String, volumeId: String?) {
-        val detail = _uiState.value.detail ?: return
+        val session = detailSessionVersion
+        if (_uiState.value.detail == null) return
         runOperation(busy = true) {
-            val updated = catalog.addChapter(detail.book.bookId, title, volumeId).getOrThrow()
-            val newChapterId = updated.document.document.chapters.lastOrNull()?.chapterId
-            _uiState.update {
-                it.copy(detail = updated, pendingChapterId = newChapterId)
+            operationMutex.withLock {
+                if (session != detailSessionVersion) return@withLock
+                val currentDetail = _uiState.value.detail ?: return@withLock
+                val updated = catalog.addChapter(currentDetail.book.bookId, title, volumeId).getOrThrow()
+                if (session != detailSessionVersion) return@withLock
+                val newChapterId = updated.document.document.chapters.lastOrNull()?.chapterId
+                _uiState.update {
+                    it.copy(detail = updated, pendingChapterId = newChapterId)
+                }
             }
         }
     }
@@ -156,14 +179,19 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setCover(uri: Uri) {
+        val session = detailSessionVersion
         val bookId = _uiState.value.detail?.book?.bookId ?: return
         runOperation(busy = true) {
-            val bytes = withContext(Dispatchers.IO) {
-                contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("无法读取封面图片")
+            operationMutex.withLock {
+                if (session != detailSessionVersion) return@withLock
+                val bytes = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        ?: throw IllegalStateException("无法读取封面图片")
+                }
+                val detail = coverService.setCover(bookId, bytes).getOrThrow()
+                if (session != detailSessionVersion) return@withLock
+                _uiState.update { it.copy(detail = detail, message = "封面已更新") }
             }
-            val detail = coverService.setCover(bookId, bytes).getOrThrow()
-            _uiState.update { it.copy(detail = detail, message = "封面已更新") }
         }
     }
 
@@ -172,10 +200,16 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun withDetail(operation: suspend (WritingDetail) -> Result<WritingDetail>) {
-        val detail = _uiState.value.detail ?: return
+        val session = detailSessionVersion
+        if (_uiState.value.detail == null) return
         runOperation(busy = true) {
-            val updated = operation(detail).getOrThrow()
-            _uiState.update { it.copy(detail = updated) }
+            operationMutex.withLock {
+                if (session != detailSessionVersion) return@withLock
+                val latestDetail = _uiState.value.detail ?: return@withLock
+                val updated = operation(latestDetail).getOrThrow()
+                if (session != detailSessionVersion) return@withLock
+                _uiState.update { it.copy(detail = updated) }
+            }
         }
     }
 

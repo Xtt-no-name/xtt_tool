@@ -27,6 +27,24 @@ class ReaderDirectoryOrderTest {
     }
 
     @Test
+    fun sortsShuffledInputByChapterOrderBeforeReversing() {
+        val shuffled = listOf(
+            chapter("第三章", 200, 300, "chapter-3"),
+            chapter("第一章", 0, 100, "chapter-1"),
+            chapter("第二章", 100, 200, "chapter-2"),
+        )
+
+        assertEquals(
+            listOf("chapter-1", "chapter-2", "chapter-3"),
+            ReaderDirectoryOrder.ordered(shuffled, reversed = false).map { it.chapterId },
+        )
+        assertEquals(
+            listOf("chapter-3", "chapter-2", "chapter-1"),
+            ReaderDirectoryOrder.ordered(shuffled, reversed = true).map { it.chapterId },
+        )
+    }
+
+    @Test
     fun locatesCurrentChapterInBothDirections() {
         assertEquals(0, ReaderDirectoryOrder.currentIndex(chapters, 0, reversed = false))
         assertEquals(1, ReaderDirectoryOrder.currentIndex(chapters, 150, reversed = false))

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -38,6 +40,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.R
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 
 @Composable
 fun SectionHeader(
@@ -63,16 +67,30 @@ fun StatusPill(
     text: String,
     modifier: Modifier = Modifier,
 ) {
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.secondaryContainer,
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+        } else {
+            MaterialTheme.colorScheme.secondaryContainer
+        },
+        border = if (design.isModern) {
+            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+        } else {
+            null
+        },
     ) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            color = if (design.isModern) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            },
         )
     }
 }
@@ -82,16 +100,17 @@ fun AppSectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(design.cardCornerRadius),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
         border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            width = design.cardBorderWidth,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
         ),
     ) {
         Column(
@@ -103,9 +122,12 @@ fun AppSectionCard(
 
 @Composable
 fun InsetDivider(modifier: Modifier = Modifier) {
+    val design = MaterialTheme.xttDesign
     HorizontalDivider(
         modifier = modifier.padding(start = 68.dp, end = 16.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(
+            alpha = if (design.isModern) 0.45f else 0.55f,
+        ),
     )
 }
 
@@ -118,6 +140,7 @@ fun FeatureRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val design = MaterialTheme.xttDesign
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -129,7 +152,11 @@ fun FeatureRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer.copy(
+                        alpha = if (design.isModern) 0.5f else 0.65f,
+                    ),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             icon()
@@ -168,6 +195,7 @@ fun InfoRow(
     value: String,
     modifier: Modifier = Modifier,
 ) {
+    val design = MaterialTheme.xttDesign
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -178,7 +206,11 @@ fun InfoRow(
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                .background(
+                    MaterialTheme.colorScheme.primaryContainer.copy(
+                        alpha = if (design.isModern) 0.5f else 0.65f,
+                    ),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             icon()
@@ -208,16 +240,18 @@ fun EmptyStateCard(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
 ) {
+    val design = MaterialTheme.xttDesign
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        // CLASSIC 沿用原有的 20.dp 圆角，MODERN 使用设计令牌。
+        shape = RoundedCornerShape(if (design.isModern) design.cardCornerRadius else 20.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
         border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            width = design.cardBorderWidth,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
         ),
     ) {
         Column(
@@ -230,7 +264,11 @@ fun EmptyStateCard(
                 modifier = Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = if (design.isModern) 0.55f else 0.7f,
+                        ),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 icon()
@@ -273,16 +311,17 @@ fun EmptyHintCard(
     message: String,
     modifier: Modifier = Modifier,
 ) {
+    val design = MaterialTheme.xttDesign
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(design.tileCornerRadius),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
         border = BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            width = design.cardBorderWidth,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
         ),
     ) {
         Row(
@@ -295,7 +334,11 @@ fun EmptyHintCard(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                    .background(
+                        MaterialTheme.colorScheme.primaryContainer.copy(
+                            alpha = if (design.isModern) 0.45f else 0.55f,
+                        ),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 icon()
@@ -332,20 +375,66 @@ fun ViewModeToggle(
     isGrid: Boolean,
     onModeChange: (Boolean) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    val design = MaterialTheme.xttDesign
+    if (design.isModern) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = design.segmentedTrackColor.takeIf { it != Color.Transparent }
+                ?: MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            ViewModeButtons(
+                isGrid = isGrid,
+                onModeChange = onModeChange,
+                modifier = Modifier.padding(3.dp),
+            )
+        }
+    } else {
+        ViewModeButtons(isGrid = isGrid, onModeChange = onModeChange)
+    }
+}
+
+@Composable
+private fun ViewModeButtons(
+    isGrid: Boolean,
+    onModeChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        val design = MaterialTheme.xttDesign
+        val gridTint = if (design.isModern) {
+            if (isGrid) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        } else {
+            LocalContentColor.current
+        }
+        val listTint = if (design.isModern) {
+            if (!isGrid) {
+                MaterialTheme.colorScheme.onPrimary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            }
+        } else {
+            LocalContentColor.current
+        }
         ViewModeButton(
             selected = isGrid,
             description = stringResource(R.string.view_grid),
             onClick = { onModeChange(true) },
         ) {
-            GridIcon(Modifier.size(18.dp))
+            GridIcon(Modifier.size(18.dp), tint = gridTint)
         }
         ViewModeButton(
             selected = !isGrid,
             description = stringResource(R.string.view_list),
             onClick = { onModeChange(false) },
         ) {
-            ListIcon(Modifier.size(18.dp))
+            ListIcon(Modifier.size(18.dp), tint = listTint)
         }
     }
 }
@@ -357,24 +446,47 @@ private fun ViewModeButton(
     onClick: () -> Unit,
     icon: @Composable () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    Color.Transparent
+    val design = MaterialTheme.xttDesign
+    if (design.isModern) {
+        Surface(
+            modifier = Modifier.size(34.dp),
+            shape = RoundedCornerShape(10.dp),
+            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            shadowElevation = 0.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(onClick = onClick)
+                    .semantics {
+                        contentDescription = description
+                        role = Role.Button
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                icon()
+            }
+        }
+    } else {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (selected) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        Color.Transparent
+                    },
+                )
+                .clickable(onClick = onClick)
+                .semantics {
+                    contentDescription = description
+                    role = Role.Button
                 },
-            )
-            .clickable(onClick = onClick)
-            .semantics {
-                contentDescription = description
-                role = Role.Button
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        icon()
+            contentAlignment = Alignment.Center,
+        ) {
+            icon()
+        }
     }
 }

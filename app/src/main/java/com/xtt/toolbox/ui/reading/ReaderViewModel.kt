@@ -59,6 +59,8 @@ data class ReaderUiState(
     val chapterId: String? = null,
     val controlsVisible: Boolean = false,
     val activePanel: ReaderPanel? = null,
+    /** 锁定后隐藏控制栏并拦截正文/面板操作，需通过系统返回键解锁。 */
+    val isLocked: Boolean = false,
     /** 目录显示顺序；仅阅读会话状态，不改章节数据。 */
     val directoryReversed: Boolean = false,
     val settings: ReaderSettings = ReaderSettings.Default,
@@ -72,6 +74,16 @@ data class ReaderUiState(
     val errorMessage: String? = null,
     val saveError: String? = null,
 ) {
+    /** 进入锁定：关闭控制栏与面板，仅保留正文。 */
+    fun lock(): ReaderUiState = copy(
+        isLocked = true,
+        controlsVisible = false,
+        activePanel = null,
+    )
+
+    /** 解除锁定，恢复点击与按键响应。 */
+    fun unlock(): ReaderUiState = copy(isLocked = false)
+
     /** 当前章节来自本次阅读的临时解析结果；无章节时用书名作为顶部标题。 */
     val currentChapterTitle: String?
         get() = ReaderChapterTitle.titleAt(chapters, chapterOffset)
@@ -289,15 +301,27 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** 点击正文切换控制栏；若面板已打开，则先关闭面板。 */
+    /** 点击正文切换控制栏；若面板已打开，则先关闭面板。锁定态忽略。 */
     fun toggleControls() {
-        _uiState.update { it.toggleReaderControls() }
+        _uiState.update { if (it.isLocked) it else it.toggleReaderControls() }
     }
 
-    /** 打开互斥的阅读面板；再次点击同一按钮关闭。 */
+    /** 打开互斥的阅读面板；再次点击同一按钮关闭。锁定态忽略。 */
     fun openPanel(panel: ReaderPanel) {
-        if (panel == ReaderPanel.NOTES && !_uiState.value.supportsAnnotations) return
+        val snapshot = _uiState.value
+        if (snapshot.isLocked) return
+        if (panel == ReaderPanel.NOTES && !snapshot.supportsAnnotations) return
         _uiState.update { it.openReaderPanel(panel) }
+    }
+
+    /** 锁定阅读界面，隐藏控制栏并阻止误触。 */
+    fun lock() {
+        _uiState.update { if (it.isLocked) it else it.lock() }
+    }
+
+    /** 解除锁定；由系统返回事件触发。 */
+    fun unlock() {
+        _uiState.update { it.unlock() }
     }
 
     fun closePanel() {
@@ -313,7 +337,9 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun attachMarkdownImageDirectory(uri: Uri) {
         val snapshot = _uiState.value
         val bookId = snapshot.bookId ?: return
-        if (snapshot.bookFormat != BookFormat.MARKDOWN || snapshot.imageAttachmentBusy) return
+        if (snapshot.isPreview || snapshot.bookFormat != BookFormat.MARKDOWN || snapshot.imageAttachmentBusy) {
+            return
+        }
         _uiState.update {
             it.copy(
                 imageAttachmentBusy = true,
@@ -324,12 +350,16 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             val result = imageAttachmentService.attach(bookId, uri.toString())
             result.fold(
                 onSuccess = { summary ->
+                    val current = _uiState.value
+                    if (!current.isVisible || current.bookId != bookId) return@fold
+                    val keepOffset = positionBuffer.peek() ?: current.currentOffset
+                    persistLatest()
                     openInternal(
                         bookId = bookId,
                         feedbackOnSuccess = "图片处理完成：引用 ${summary.referenced}，成功 ${summary.imported}，" +
                             "缺失 ${summary.missing}，不支持 ${summary.unsupported}",
-                        preview = false,
-                        initialOffsetOverride = null,
+                        preview = current.isPreview,
+                        initialOffsetOverride = keepOffset,
                     )
                 },
                 onFailure = { error ->
@@ -347,7 +377,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun addBookmark(block: ReaderBlock) {
         val snapshot = _uiState.value
         if (!snapshot.supportsAnnotations) return
-        if (!snapshot.isVisible || snapshot.isLoading || snapshot.bookId == null) return
+        if (!snapshot.isVisible || snapshot.isLoading || snapshot.isLocked ||
+            snapshot.bookId == null
+        ) {
+            return
+        }
         if (snapshot.bookmarks.any { it.position == block.startOffset }) {
             _uiState.update { it.copy(feedbackMessage = "该位置已有书签") }
             return
@@ -391,7 +425,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun addPassageComment(block: ReaderBlock, content: String) {
         val snapshot = _uiState.value
         if (!snapshot.supportsAnnotations) return
-        if (!snapshot.isVisible || snapshot.isLoading || snapshot.bookId == null) return
+        if (!snapshot.isVisible || snapshot.isLoading || snapshot.isLocked ||
+            snapshot.bookId == null
+        ) {
+            return
+        }
         val normalized = content.trim()
         if (normalized.isEmpty()) {
             _uiState.update { it.copy(feedbackMessage = "评论不能为空") }
@@ -421,7 +459,11 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
     fun addChapterComment(chapter: ChapterCandidate, content: String) {
         val snapshot = _uiState.value
         if (!snapshot.supportsAnnotations) return
-        if (!snapshot.isVisible || snapshot.isLoading || snapshot.bookId == null) return
+        if (!snapshot.isVisible || snapshot.isLoading || snapshot.isLocked ||
+            snapshot.bookId == null
+        ) {
+            return
+        }
         val normalized = content.trim()
         if (normalized.isEmpty()) {
             _uiState.update { it.copy(feedbackMessage = "评论不能为空") }
@@ -516,7 +558,14 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
             }
             saveWorker?.cancel()
             saveWorker = null
-            _uiState.update { it.copy(isVisible = false, isLoading = false, activePanel = null) }
+            _uiState.update {
+                it.copy(
+                    isVisible = false,
+                    isLoading = false,
+                    activePanel = null,
+                    isLocked = false,
+                )
+            }
             closing = false
         }
     }
@@ -578,17 +627,23 @@ class ReaderViewModel(application: Application) : AndroidViewModel(application) 
 
 /** 阅读器控制栏和面板的纯状态转换，便于单元测试。 */
 fun ReaderUiState.toggleReaderControls(): ReaderUiState =
-    if (activePanel != null) {
+    if (isLocked) {
+        this
+    } else if (activePanel != null) {
         copy(activePanel = null)
     } else {
         copy(controlsVisible = !controlsVisible)
     }
 
 fun ReaderUiState.openReaderPanel(panel: ReaderPanel): ReaderUiState =
-    copy(
-        controlsVisible = true,
-        activePanel = if (activePanel == panel) null else panel,
-    )
+    if (isLocked) {
+        this
+    } else {
+        copy(
+            controlsVisible = true,
+            activePanel = if (activePanel == panel) null else panel,
+        )
+    }
 
 fun ReaderUiState.closeReaderPanel(): ReaderUiState =
     copy(activePanel = null)

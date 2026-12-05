@@ -87,6 +87,10 @@ fun WritingImageCropDialog(
     )
     val currentCropDisplay by rememberUpdatedState(cropDisplay)
     val currentCrop by rememberUpdatedState(crop)
+    // 缓存 ImageBitmap，并在每次重组时确认 preview 未被回收，避免绘制已回收位图。
+    val previewImage = remember(source) {
+        source.preview.takeUnless { it.isRecycled }?.asImageBitmap()
+    }
     val accent = MaterialTheme.colorScheme.primary
 
     Dialog(
@@ -170,12 +174,14 @@ fun WritingImageCropDialog(
                             )
                         },
                 ) {
-                    Image(
-                        bitmap = source.preview.asImageBitmap(),
-                        contentDescription = "待裁剪图片",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                    )
+                    if (previewImage != null) {
+                        Image(
+                            bitmap = previewImage,
+                            contentDescription = "待裁剪图片",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                        )
+                    }
                     Canvas(Modifier.fillMaxSize()) {
                         val imageLeft = imageRect.left
                         val imageTop = imageRect.top

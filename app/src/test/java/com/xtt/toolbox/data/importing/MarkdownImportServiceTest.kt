@@ -7,6 +7,9 @@ import com.xtt.toolbox.data.repository.InMemoryBookRepository
 import com.xtt.toolbox.domain.importing.TxtDocument
 import com.xtt.toolbox.domain.importing.TxtDocumentSource
 import com.xtt.toolbox.domain.importing.TxtImportException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -182,6 +185,61 @@ class MarkdownImportServiceTest {
         assertTrue(error is TxtImportException)
         assertTrue(repository.books.value.isEmpty())
         assertTrue(File(root, "books").listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun keepsSavedContentWhenCancelledAfterDatabaseInsert() = runBlocking {
+        var insertedLocation: String? = null
+        var outerScope: kotlinx.coroutines.CoroutineScope? = null
+        val cancellingRepo = object : BookRepository by repository {
+            override suspend fun insertDocument(
+                book: com.xtt.toolbox.data.model.Book,
+                document: com.xtt.toolbox.domain.content.BookDocument,
+            ): Result<Unit> {
+                val res = repository.insertDocument(book, document)
+                insertedLocation = book.contentLocation
+                outerScope?.cancel("user cancelled after db commit")
+                return res
+            }
+        }
+        val service = MarkdownImportService(
+            source = MemorySource("# 第一章\n正文内容".toByteArray(), "cancel.md"),
+            contentStore = contentStore,
+            repository = cancellingRepo,
+            resourceReader = EmptyReader,
+        )
+        val preview = service.prepare("content://cancel", null)
+        val caught = runCatching {
+            coroutineScope {
+                outerScope = this
+                service.commit(preview, "取消测试")
+            }
+        }.exceptionOrNull()
+        assertTrue(caught == null || caught is CancellationException)
+        assertEquals(1, repository.books.value.size)
+        assertNotNull(insertedLocation)
+        assertTrue(contentStore.exists(insertedLocation!!))
+    }
+
+    @Test
+    fun rethrowsCancellationDuringImageResolve() = runBlocking {
+        val cancellingReader = object : MarkdownResourceReader {
+            override fun probe(directoryUri: String, relativePath: String): MarkdownResourceInfo? =
+                MarkdownResourceInfo(relativePath, 10, "image/png")
+
+            override fun read(directoryUri: String, relativePath: String): ByteArray? {
+                throw CancellationException("cancelled")
+            }
+        }
+        val service = MarkdownImportService(
+            source = MemorySource("# 标题\n![图](a.png)".toByteArray(), "img.md"),
+            contentStore = contentStore,
+            repository = repository,
+            resourceReader = cancellingReader,
+        )
+        val preview = service.prepareWithResources("content://img", null, "content://dir")
+        val caught = runCatching { service.commit(preview, "图片取消") }.exceptionOrNull()
+        assertTrue(caught is CancellationException)
     }
 
     private class MemorySource(

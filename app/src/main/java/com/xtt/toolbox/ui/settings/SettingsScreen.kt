@@ -11,19 +11,28 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.data.settings.ThemeMode
+import com.xtt.toolbox.data.settings.UiStyle
 import com.xtt.toolbox.domain.reading.ReaderSettings
 import com.xtt.toolbox.ui.components.AppSectionCard
+import com.xtt.toolbox.ui.components.ModernSegmentedControl
 import com.xtt.toolbox.ui.components.SectionHeader
+import com.xtt.toolbox.ui.components.UiStylePreviewCard
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 
 @Composable
 fun SettingsScreen(
@@ -35,8 +44,11 @@ fun SettingsScreen(
     onSearchHistoryEnabledChange: (Boolean) -> Unit,
     showHiddenContent: Boolean = true,
     onShowHiddenContentChange: (Boolean) -> Unit = {},
+    uiStyle: UiStyle = UiStyle.CLASSIC,
+    onUiStyleChange: (UiStyle) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val design = MaterialTheme.xttDesign
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -44,11 +56,82 @@ fun SettingsScreen(
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "界面风格")
+                if (design.isModern) {
+                    AppSectionCard {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            UiStylePreviewCard(
+                                style = UiStyle.MODERN,
+                                title = "极简黑白",
+                                subtitle = "冷调黑白高对比、全新极简布局与悬浮底栏",
+                                badge = "推荐",
+                                selected = uiStyle == UiStyle.MODERN,
+                                onClick = { onUiStyleChange(UiStyle.MODERN) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            UiStylePreviewCard(
+                                style = UiStyle.CLASSIC,
+                                title = "经典风格",
+                                subtitle = "保留原有暖白灰绿配色与经典布局",
+                                badge = null,
+                                selected = uiStyle == UiStyle.CLASSIC,
+                                onClick = { onUiStyleChange(UiStyle.CLASSIC) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                } else {
+                    AppSectionCard {
+                        UiStyleChoice(
+                            label = "经典风格（当前老版）",
+                            value = UiStyle.CLASSIC,
+                            selected = uiStyle,
+                            onChange = onUiStyleChange,
+                        )
+                        UiStyleChoice(
+                            label = "极简黑白（新版）",
+                            value = UiStyle.MODERN,
+                            selected = uiStyle,
+                            onChange = onUiStyleChange,
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 SectionHeader(title = "外观设置")
-                AppSectionCard {
-                    ThemeChoice("跟随系统", ThemeMode.SYSTEM, themeMode, onThemeModeChange)
-                    ThemeChoice("浅色模式", ThemeMode.LIGHT, themeMode, onThemeModeChange)
-                    ThemeChoice("深色模式", ThemeMode.DARK, themeMode, onThemeModeChange)
+                if (design.isModern) {
+                    AppSectionCard {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "深浅模式",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            ModernSegmentedControl(
+                                options = listOf(
+                                    ThemeMode.SYSTEM to "跟随系统",
+                                    ThemeMode.LIGHT to "浅色",
+                                    ThemeMode.DARK to "深色",
+                                ),
+                                selected = themeMode,
+                                onSelect = onThemeModeChange,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                } else {
+                    AppSectionCard {
+                        ThemeChoice("跟随系统", ThemeMode.SYSTEM, themeMode, onThemeModeChange)
+                        ThemeChoice("浅色模式", ThemeMode.LIGHT, themeMode, onThemeModeChange)
+                        ThemeChoice("深色模式", ThemeMode.DARK, themeMode, onThemeModeChange)
+                    }
                 }
             }
         }
@@ -76,6 +159,11 @@ fun SettingsScreen(
                         Switch(
                             checked = showHiddenContent,
                             onCheckedChange = onShowHiddenContentChange,
+                            colors = if (design.isModern) {
+                                modernSwitchColors()
+                            } else {
+                                SwitchDefaults.colors()
+                            },
                         )
                     }
                 }
@@ -164,11 +252,44 @@ fun SettingsScreen(
                         Switch(
                             checked = searchHistoryEnabled,
                             onCheckedChange = onSearchHistoryEnabledChange,
+                            colors = if (design.isModern) {
+                                modernSwitchColors()
+                            } else {
+                                SwitchDefaults.colors()
+                            },
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun modernSwitchColors(): SwitchColors = SwitchDefaults.colors(
+    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+    checkedTrackColor = MaterialTheme.colorScheme.primary,
+    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
+    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+)
+
+@Composable
+private fun UiStyleChoice(
+    label: String,
+    value: UiStyle,
+    selected: UiStyle,
+    onChange: (UiStyle) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onChange(value) }
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected == value, onClick = { onChange(value) })
+        Text(label, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -199,6 +320,7 @@ private fun ReaderSlider(
     valueText: String,
     onValue: (Float) -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -206,11 +328,25 @@ private fun ReaderSlider(
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                valueText,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (design.isModern) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        text = valueText,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            } else {
+                Text(
+                    valueText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Slider(
             value = value,

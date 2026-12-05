@@ -1,16 +1,16 @@
 package com.xtt.toolbox.data.backup
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import com.xtt.toolbox.data.local.BookDatabaseHelper
 import com.xtt.toolbox.data.profile.LocalProfileStore
 import com.xtt.toolbox.data.repository.BookRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
 import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -28,7 +28,8 @@ data class BackupResult(
 
 /**
  * 全量本地备份：数据库快照 + 内部正文/图片库 + 头像/昵称。
- * 恢复采用“校验后替换 + 失败回滚”，不会在未校验时清空现有数据。
+ * 恢复采用“先在临时目录校验完整性与真实 schema 版本 -> 同目录安全替换 -> 失败完整回滚”，
+ * 不会在未校验或复制失败时破坏现有数据。
  */
 class BackupService(
     private val context: Context,
@@ -41,17 +42,13 @@ class BackupService(
     private val databaseFile = helper.databaseFile()
 
     suspend fun createBackup(uri: Uri): Result<BackupInfo> = withContext(Dispatchers.IO) {
-        runCatching {
-            helper.writableDatabase.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
+        runCatchingNonCancellable {
+            checkpointDatabase(requireIdle = true)
             helper.closeForSnapshot()
             val staging = createStaging()
             try {
-                databaseFile.takeIf { it.isFile }?.copyTo(File(staging, "database.db"))
-                    ?: error("数据库文件不存在")
-                listOf("-wal", "-shm").forEach { suffix ->
-                    val side = File("${databaseFile.absolutePath}$suffix")
-                    if (side.isFile) side.copyTo(File(staging, "database.db$suffix"))
-                }
+                if (!databaseFile.isFile) error("数据库文件不存在")
+                BackupFileOps.copyDatabaseWithSidecars(databaseFile, staging)
                 copyDirectory(libraryDir, File(staging, "library"))
                 copyDirectory(profileDir, File(staging, "profile"))
                 val profile = profileStore.load()
@@ -75,21 +72,22 @@ class BackupService(
     }
 
     suspend fun inspect(uri: Uri): Result<BackupInfo> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingNonCancellable {
             openZip(uri).use { zip ->
                 var manifest: JSONObject? = null
                 var hasDatabase = false
                 while (true) {
                     val entry = zip.nextEntry ?: break
-                    validateEntryName(entry.name)
+                    BackupFileOps.validateEntryName(entry.name)
                     if (entry.name == "manifest.json") {
-                        manifest = JSONObject(zip.readBytes().toString(Charsets.UTF_8))
+                        val bytes = BackupFileOps.readBoundedBytes(zip, MAX_MANIFEST_BYTES)
+                        manifest = JSONObject(bytes.toString(Charsets.UTF_8))
                     } else if (entry.name == "database.db") {
                         val header = ByteArray(16)
                         val count = zip.read(header)
-                        hasDatabase = count == 16 &&
-                            header.toString(Charsets.US_ASCII) == "SQLite format 3\u0000"
+                        hasDatabase = BackupFileOps.isValidSqliteHeader(header, count)
                     }
+                    zip.closeEntry()
                 }
                 val data = manifest ?: error("备份缺少 manifest.json")
                 if (data.getInt("version") != BACKUP_VERSION) error("不支持的备份版本")
@@ -105,40 +103,50 @@ class BackupService(
     }
 
     suspend fun restore(uri: Uri): Result<BackupResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingNonCancellable {
             val staging = createStaging()
             val rollback = File(context.cacheDir, "backup-rollback-${UUID.randomUUID()}")
             try {
-                extractZip(uri, staging)
-                val manifest = JSONObject(
-                    File(staging, "manifest.json").readText(Charsets.UTF_8),
-                )
+                openZip(uri).use { zip ->
+                    BackupFileOps.extractZip(
+                        zip = zip,
+                        target = staging,
+                        maxEntries = MAX_ENTRIES,
+                        maxFileBytes = MAX_FILE_BYTES,
+                        maxTotalBytes = MAX_TOTAL_BYTES,
+                    )
+                }
+                val manifestFile = File(staging, "manifest.json")
+                if (!manifestFile.isFile) error("备份缺少 manifest.json")
+                val manifest = JSONObject(manifestFile.readText(Charsets.UTF_8))
                 if (manifest.getInt("version") != BACKUP_VERSION) error("不支持的备份版本")
-                if (manifest.getInt("schemaVersion") != helper.schemaVersion()) {
+                val expectedSchemaVersion = helper.schemaVersion()
+                if (manifest.getInt("schemaVersion") != expectedSchemaVersion) {
                     error("备份数据库版本不兼容")
                 }
                 val restoredDb = File(staging, "database.db")
-                if (!restoredDb.isFile) error("备份数据库文件缺失")
-                val header = ByteArray(16)
-                FileInputStream(restoredDb).use { it.read(header) }
-                if (header.toString(Charsets.US_ASCII) != "SQLite format 3\u0000") {
+                if (!BackupFileOps.isValidSqliteHeader(restoredDb)) {
                     error("备份数据库文件无效")
                 }
+                // 在触碰现库前，于 staging 内合并可能随包打包的 WAL 并校验真实 user_version 与完整性。
+                validateAndConsolidateStagedDatabase(restoredDb, expectedSchemaVersion)
 
-                // 先保存当前状态，任何替换失败都能回滚。
+                // 先保存当前状态（含 WAL/SHM 伴生文件），任何替换失败都能完整回滚。
+                checkpointDatabase(requireIdle = false)
                 helper.closeForSnapshot()
                 rollback.mkdirs()
-                if (databaseFile.isFile) databaseFile.copyTo(File(rollback, "database.db"))
-                listOf("-wal", "-shm").forEach { suffix ->
-                    val side = File("${databaseFile.absolutePath}$suffix")
-                    if (side.isFile) side.copyTo(File(rollback, "database.db$suffix"))
-                }
+                BackupFileOps.copyDatabaseWithSidecars(databaseFile, rollback)
                 copyDirectory(libraryDir, File(rollback, "library"))
                 copyDirectory(profileDir, File(rollback, "profile"))
                 try {
-                    replaceDatabase(restoredDb)
-                    replaceDirectory(File(staging, "library"), libraryDir)
-                    replaceDirectory(File(staging, "profile"), profileDir)
+                    BackupFileOps.replaceDatabaseSafely(
+                        sourceDb = restoredDb,
+                        targetDb = databaseFile,
+                        sourceWal = File(staging, "database.db-wal").takeIf { it.isFile },
+                        sourceShm = File(staging, "database.db-shm").takeIf { it.isFile },
+                    )
+                    BackupFileOps.replaceDirectorySafely(File(staging, "library"), libraryDir)
+                    BackupFileOps.replaceDirectorySafely(File(staging, "profile"), profileDir)
                     manifest.optString("nickname")
                         .takeIf { it.isNotBlank() }
                         ?.let { profileStore.saveNickname(it) }
@@ -146,7 +154,11 @@ class BackupService(
                     repository.reload()
                     BackupResult(manifest.optInt("bookCount", 0))
                 } catch (error: Throwable) {
-                    runCatching { restoreRollback(rollback) }
+                    try {
+                        restoreRollback(rollback)
+                    } catch (rollbackError: Throwable) {
+                        error.addSuppressed(rollbackError)
+                    }
                     throw error
                 }
             } finally {
@@ -156,29 +168,71 @@ class BackupService(
         }
     }
 
-    private fun replaceDatabase(source: File) {
-        val target = databaseFile
-        target.parentFile?.mkdirs()
-        File("${target.absolutePath}-wal").delete()
-        File("${target.absolutePath}-shm").delete()
-        target.delete()
-        source.copyTo(target, overwrite = true)
+    private fun checkpointDatabase(requireIdle: Boolean) {
+        val busy = helper.writableDatabase
+            .rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)
+            .use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        if (requireIdle && busy != 0) {
+            error("数据库正忙，请稍后重试备份")
+        }
     }
 
-    private fun replaceDirectory(source: File, target: File) {
-        if (target.exists() && !target.deleteRecursively()) error("无法替换 ${target.name}")
-        if (source.isDirectory) {
-            source.copyRecursively(target, overwrite = true)
+    private fun validateAndConsolidateStagedDatabase(
+        stagedDb: File,
+        expectedSchemaVersion: Int,
+    ) {
+        val db = SQLiteDatabase.openDatabase(
+            stagedDb.absolutePath,
+            null,
+            SQLiteDatabase.OPEN_READWRITE,
+        )
+        try {
+            db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            val actualVersion = db.rawQuery("PRAGMA user_version", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else -1
+            }
+            if (actualVersion != expectedSchemaVersion) {
+                error("备份数据库实际版本不兼容（实际 v$actualVersion，当前 v$expectedSchemaVersion）")
+            }
+            val check = db.rawQuery("PRAGMA quick_check", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+            if (!"ok".equals(check, ignoreCase = true)) {
+                error("备份数据库完整性校验失败")
+            }
+        } finally {
+            db.close()
         }
+        // 已在 staging 内完成 WAL 截断合并并关闭，清理伴生文件避免残留。
+        File("${stagedDb.absolutePath}-wal").delete()
+        File("${stagedDb.absolutePath}-shm").delete()
     }
 
     private suspend fun restoreRollback(rollback: File) {
         helper.closeForSnapshot()
-        File(rollback, "database.db").takeIf { it.isFile }?.copyTo(databaseFile, overwrite = true)
-        replaceDirectory(File(rollback, "library"), libraryDir)
-        replaceDirectory(File(rollback, "profile"), profileDir)
+        val rollbackDb = File(rollback, "database.db")
+        if (rollbackDb.isFile) {
+            BackupFileOps.replaceDatabaseSafely(
+                sourceDb = rollbackDb,
+                targetDb = databaseFile,
+                sourceWal = File(rollback, "database.db-wal").takeIf { it.isFile },
+                sourceShm = File(rollback, "database.db-shm").takeIf { it.isFile },
+            )
+        }
+        BackupFileOps.replaceDirectorySafely(File(rollback, "library"), libraryDir)
+        BackupFileOps.replaceDirectorySafely(File(rollback, "profile"), profileDir)
         helper.writableDatabase
         repository.reload()
+    }
+
+    private inline fun <T> runCatchingNonCancellable(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        Result.failure(error)
     }
 
     private fun createStaging(): File =
@@ -188,8 +242,10 @@ class BackupService(
         }
 
     private fun openZip(uri: Uri): ZipInputStream =
-        ZipInputStream(context.contentResolver.openInputStream(uri)
-            ?: error("无法读取备份文件"))
+        ZipInputStream(
+            context.contentResolver.openInputStream(uri)
+                ?: error("无法读取备份文件"),
+        )
 
     private fun writeZip(uri: Uri, source: File) {
         val output = context.contentResolver.openOutputStream(uri)
@@ -204,51 +260,6 @@ class BackupService(
         }
     }
 
-    private fun extractZip(uri: Uri, target: File) {
-        openZip(uri).use { zip ->
-            var entries = 0
-            while (true) {
-                val entry = zip.nextEntry ?: break
-                validateEntryName(entry.name)
-                if (++entries > MAX_ENTRIES) error("备份条目过多")
-                val file = File(target, entry.name)
-                val canonical = file.canonicalFile
-                if (!canonical.path.startsWith(target.canonicalPath + File.separator)) {
-                    error("备份包含非法路径")
-                }
-                if (entry.isDirectory) {
-                    canonical.mkdirs()
-                } else {
-                    canonical.parentFile?.mkdirs()
-                    FileOutputStream(canonical).use { output ->
-                        copyLimited(zip, output)
-                    }
-                }
-                zip.closeEntry()
-            }
-        }
-    }
-
-    private fun copyLimited(input: ZipInputStream, output: FileOutputStream) {
-        val buffer = ByteArray(32 * 1024)
-        var total = 0L
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > MAX_FILE_BYTES) error("备份条目过大")
-            output.write(buffer, 0, read)
-        }
-    }
-
-    private fun validateEntryName(name: String) {
-        if (name.isBlank() || name.startsWith("/") || name.startsWith("\\") ||
-            name.contains("..") || name.contains('\\')
-        ) {
-            error("备份包含非法路径")
-        }
-    }
-
     private fun copyDirectory(source: File, target: File) {
         if (!source.isDirectory) return
         source.copyRecursively(target, overwrite = true)
@@ -257,6 +268,8 @@ class BackupService(
     companion object {
         const val BACKUP_VERSION = 1
         private const val MAX_ENTRIES = 5000
+        private const val MAX_MANIFEST_BYTES = 1L * 1024 * 1024
         private const val MAX_FILE_BYTES = 250L * 1024 * 1024
+        private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
     }
 }

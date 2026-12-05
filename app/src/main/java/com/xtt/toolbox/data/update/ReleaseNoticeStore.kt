@@ -11,6 +11,17 @@ data class ReleaseNotes(
 
 object ReleaseNotesCatalog {
     fun forVersion(versionCode: Int): ReleaseNotes? = when (versionCode) {
+        8 -> ReleaseNotes(
+            versionCode = 8,
+            versionName = "1.0.7",
+            title = "本次更新内容",
+            items = listOf(
+                "阅读器新增锁定按钮：锁定后隐藏系统导航栏并阻止误触唤出控制栏，从屏幕侧边内划返回即可退出锁定。",
+                "阅读器目录改为严格按章节顺序正序/倒序显示，排序图标与文字状态更直观。",
+                "目录中显示总章节数；书签、段评和章评入口默认关闭，可在阅读设置中按需开启。",
+                "阅读界面底部进度只显示百分比，移除书架底部说明文字。",
+            ),
+        )
         7 -> ReleaseNotes(
             versionCode = 7,
             versionName = "1.0.6",

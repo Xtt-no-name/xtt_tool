@@ -13,7 +13,11 @@ object ReaderDirectoryOrder {
     fun ordered(
         chapters: List<ChapterCandidate>,
         reversed: Boolean,
-    ): List<ChapterCandidate> = if (reversed) chapters.asReversed() else chapters
+    ): List<ChapterCandidate> {
+        // 章节解析结果顺序不保证可靠，先按 order 升序得到第一章到最后一章。
+        val ascending = chapters.sortedBy { it.order }
+        return if (reversed) ascending.asReversed() else ascending
+    }
 
     fun currentChapter(
         chapters: List<ChapterCandidate>,

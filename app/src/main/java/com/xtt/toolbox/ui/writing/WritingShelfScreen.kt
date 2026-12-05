@@ -20,6 +20,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,6 +53,8 @@ import com.xtt.toolbox.ui.shelf.ShelfGroupDetailDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupNameDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupPickerDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupRow
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 
 /** 写作书架首页；分组与未分组作品共同显示。 */
 @Composable
@@ -76,6 +79,7 @@ fun WritingShelfScreen(
     var renamingGroup by remember { mutableStateOf<ShelfGroup?>(null) }
     var deletingGroup by remember { mutableStateOf<ShelfGroup?>(null) }
     var openedGroup by remember { mutableStateOf<ShelfGroup?>(null) }
+    val design = MaterialTheme.xttDesign
 
     val visibleGroups = groups
         .filter { it.shelfType == ShelfType.WRITING }
@@ -108,17 +112,47 @@ fun WritingShelfScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "writing_shelf_group_header") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("分组", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.weight(1f))
-                AppIconButton(
-                    contentDescription = "新建分组",
-                    onClick = { createGroupVisible = true },
+            if (design.isModern) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FolderIcon()
+                    Text("分组", style = MaterialTheme.typography.titleLarge)
+                    if (visibleBooks.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                        ) {
+                            Text(
+                                text = "${visibleBooks.size} 部",
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    AppIconButton(
+                        contentDescription = "新建分组",
+                        onClick = { createGroupVisible = true },
+                    ) {
+                        FolderIcon()
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("分组", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.weight(1f))
+                    AppIconButton(
+                        contentDescription = "新建分组",
+                        onClick = { createGroupVisible = true },
+                    ) {
+                        FolderIcon()
+                    }
                 }
             }
         }
@@ -264,16 +298,19 @@ private fun WritingBookRow(
 ) {
     var menuExpanded by remember(book.bookId) { mutableStateOf(false) }
     val deleteDescription = stringResource(R.string.delete_book_action, book.title)
+    val design = MaterialTheme.xttDesign
     Box {
         Card(
             onClick = onClick,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(
+                if (design.isModern) design.tileCornerRadius else 16.dp,
+            ),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
             border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                design.cardBorderWidth,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
             ),
         ) {
             Row(
@@ -300,11 +337,30 @@ private fun WritingBookRow(
                         }
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.format_draft),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                    if (design.isModern) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = BorderStroke(
+                                0.5.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
+                            ),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.format_draft),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = stringResource(R.string.format_draft),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "写作作品",

@@ -2,8 +2,13 @@ package com.xtt.toolbox.data.repository
 
 import com.xtt.toolbox.data.model.Book
 import com.xtt.toolbox.data.model.BookFormat
+import com.xtt.toolbox.data.model.BookVolume
+import com.xtt.toolbox.data.model.Chapter
+import com.xtt.toolbox.data.model.ChapterDetectionSource
+import com.xtt.toolbox.data.model.ReadingPosition
 import com.xtt.toolbox.data.model.ShelfType
 import com.xtt.toolbox.data.model.SourceType
+import com.xtt.toolbox.domain.content.BookDocument
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,5 +88,91 @@ class ShelfGroupRepositoryTest {
         assertEquals(book.readingPosition, updated.readingPosition)
         assertEquals(book.groupId, updated.groupId)
         assertEquals(book.isHidden, updated.isHidden)
+    }
+
+    @Test
+    fun commitDocumentIfUnchangedPreservesConcurrentOrganizationAndReadingMetadata() = runBlocking {
+        val original = Book.create(
+            title = "初稿",
+            shelfType = ShelfType.WRITING,
+            sourceType = SourceType.CREATED,
+            format = BookFormat.DRAFT,
+            now = 10,
+        ).copy(contentHash = "hash-1")
+        val books = InMemoryBookRepository(listOf(original))
+        books.updateBookOrganization(original.bookId, "group-a", true).getOrThrow()
+        books.updateReadingPosition(
+            original.bookId,
+            ReadingPosition(chapterId = "ch-1", offset = 128, percent = 0.5f),
+            lastOpenedAt = 500L,
+        ).getOrThrow()
+
+        // 用并发修改前的旧快照提交新正文哈希，不应回退分组、隐藏状态、阅读位置与最近打开时间。
+        val staleSnapshot = original.copy(
+            title = "修改后标题",
+            contentHash = "hash-2",
+            updatedAt = 900L,
+        )
+        val committed = books.commitDocumentIfUnchanged(
+            book = staleSnapshot,
+            document = BookDocument(emptyList(), emptyList(), emptyList()),
+            expectedContentHash = "hash-1",
+        ).getOrThrow()
+
+        assertTrue(committed)
+        val merged = books.getBook(original.bookId)!!
+        assertEquals("修改后标题", merged.title)
+        assertEquals("hash-2", merged.contentHash)
+        assertEquals("group-a", merged.groupId)
+        assertTrue(merged.isHidden)
+        assertEquals(128, merged.readingPosition?.offset)
+        assertEquals(500L, merged.lastOpenedAt)
+    }
+
+    @Test
+    fun deleteVolumeClearsChapterVolumeReferences() = runBlocking {
+        val book = Book.create(
+            title = "分卷作品",
+            shelfType = ShelfType.WRITING,
+            sourceType = SourceType.CREATED,
+            format = BookFormat.DRAFT,
+            now = 10,
+        )
+        val volA = BookVolume("vol-a", book.bookId, "第一卷", 0, 10)
+        val volB = BookVolume("vol-b", book.bookId, "第二卷", 1, 10)
+        val ch1 = Chapter(
+            chapterId = "ch-1",
+            bookId = book.bookId,
+            title = "第一章",
+            order = 0,
+            startOffset = 0,
+            endOffset = 5,
+            headingOffset = 0,
+            detectionSource = ChapterDetectionSource.MANUAL,
+            confidence = 1f,
+            volumeId = volA.volumeId,
+        )
+        val ch2 = Chapter(
+            chapterId = "ch-2",
+            bookId = book.bookId,
+            title = "第二章",
+            order = 1,
+            startOffset = 5,
+            endOffset = 10,
+            headingOffset = 5,
+            detectionSource = ChapterDetectionSource.MANUAL,
+            confidence = 1f,
+            volumeId = volB.volumeId,
+        )
+        val books = InMemoryBookRepository()
+        books.insertDocument(book, BookDocument(listOf(ch1, ch2), emptyList(), emptyList())).getOrThrow()
+        books.insertVolume(volA).getOrThrow()
+        books.insertVolume(volB).getOrThrow()
+
+        books.deleteVolume(volA.volumeId).getOrThrow()
+
+        val chapters = books.loadDocument(book.bookId)!!.chapters.associateBy { it.chapterId }
+        assertNull(chapters.getValue("ch-1").volumeId)
+        assertEquals(volB.volumeId, chapters.getValue("ch-2").volumeId)
     }
 }

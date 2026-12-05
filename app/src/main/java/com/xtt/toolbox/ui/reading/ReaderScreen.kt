@@ -1,5 +1,8 @@
 package com.xtt.toolbox.ui.reading
 
+import androidx.compose.foundation.BorderStroke
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -127,6 +130,7 @@ import com.xtt.toolbox.ui.components.BookIcon
 import com.xtt.toolbox.ui.components.BookmarkIcon
 import com.xtt.toolbox.ui.components.CloseIcon
 import com.xtt.toolbox.ui.components.FolderIcon
+import com.xtt.toolbox.ui.components.LockIcon
 import com.xtt.toolbox.ui.components.SettingsIcon
 import com.xtt.toolbox.ui.components.SortAscendingIcon
 import com.xtt.toolbox.ui.components.SortDescendingIcon
@@ -156,6 +160,7 @@ fun ReaderScreen(
     onOpenLink: (String) -> Unit = {},
     onPickMarkdownImageDirectory: () -> Unit = {},
     onToggleDirectoryOrder: () -> Unit = {},
+    onLock: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -203,6 +208,7 @@ fun ReaderScreen(
                     onOpenLink = onOpenLink,
                     onPickMarkdownImageDirectory = onPickMarkdownImageDirectory,
                     onToggleDirectoryOrder = onToggleDirectoryOrder,
+                    onLock = onLock,
                 )
             }
         }
@@ -271,6 +277,7 @@ private fun ReaderContent(
     onOpenLink: (String) -> Unit = {},
     onPickMarkdownImageDirectory: () -> Unit = {},
     onToggleDirectoryOrder: () -> Unit = {},
+    onLock: () -> Unit = {},
 ) {
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = state.initialBlockIndex.coerceIn(
@@ -390,6 +397,7 @@ private fun ReaderContent(
                     .weight(1f)
                     .testTag("reader_body")
                     .clickable(
+                        enabled = !state.isLocked,
                         interactionSource = bodyInteraction,
                         indication = null,
                         onClick = onToggleControls,
@@ -418,7 +426,7 @@ private fun ReaderContent(
                 } else if (block.kind == ReaderBlockKind.IMAGE) {
                     EpubImageBlock(
                         block = block,
-                        onClick = onToggleControls,
+                        onClick = { if (!state.isLocked) onToggleControls() },
                     )
                 } else if (block.kind == ReaderBlockKind.RULE) {
                     HorizontalDivider(
@@ -444,9 +452,12 @@ private fun ReaderContent(
                     } else {
                         null
                     },
-                    onClick = onToggleControls,
+                    enabled = !state.isLocked,
+                    onClick = { if (!state.isLocked) onToggleControls() },
                     onLongClick = {
-                        if (state.settings.enableLongPressMenu && annotationsEnabled) {
+                        if (!state.isLocked &&
+                            state.settings.enableLongPressMenu && annotationsEnabled
+                        ) {
                             selectedBlock = block
                         }
                     },
@@ -638,7 +649,7 @@ private fun ReaderContent(
                         }
                     }
                     AppActionMenu(
-                        expanded = selected && annotationsEnabled,
+                        expanded = selected && annotationsEnabled && !state.isLocked,
                         onDismissRequest = { selectedBlock = null },
                     ) {
                         AppActionMenuItem(
@@ -695,6 +706,7 @@ private fun ReaderContent(
                 state = state,
                 annotationsEnabled = state.supportsAnnotations,
                 onOpenPanel = onOpenPanel,
+                onLock = onLock,
             )
         }
 
@@ -1180,7 +1192,7 @@ private fun ReaderIdleFooter(state: ReaderUiState) {
         Text(
             text = stringResource(
                 R.string.reader_progress,
-                (state.percent.coerceIn(0f, 1f) * 100).roundToInt(),
+                state.percent.coerceIn(0f, 1f) * 100f,
             ),
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
@@ -1300,10 +1312,24 @@ private fun ReaderTopBar(
     onPickMarkdownImageDirectory: (() -> Unit)? = null,
     imageAttachmentBusy: Boolean = false,
 ) {
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-        tonalElevation = 2.dp,
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        },
+        tonalElevation = if (design.isModern) 0.dp else 2.dp,
+        shadowElevation = if (design.isModern && !design.isDark) 4.dp else 0.dp,
+        border = if (design.isModern) {
+            BorderStroke(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            )
+        } else {
+            null
+        },
     ) {
         Row(
             modifier = Modifier
@@ -1345,11 +1371,31 @@ private fun ReaderBottomBar(
     state: ReaderUiState,
     annotationsEnabled: Boolean,
     onOpenPanel: (ReaderPanel) -> Unit,
+    onLock: () -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-        tonalElevation = 3.dp,
+        shape = if (design.isModern) {
+            RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+        } else {
+            RoundedCornerShape(0.dp)
+        },
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
+        },
+        tonalElevation = if (design.isModern) 0.dp else 3.dp,
+        shadowElevation = if (design.isModern && !design.isDark) 8.dp else 0.dp,
+        border = if (design.isModern) {
+            BorderStroke(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            )
+        } else {
+            null
+        },
     ) {
         Column(
             modifier = Modifier
@@ -1369,7 +1415,7 @@ private fun ReaderBottomBar(
                 Text(
                     text = stringResource(
                         R.string.reader_progress,
-                        (state.percent.coerceIn(0f, 1f) * 100).roundToInt(),
+                        state.percent.coerceIn(0f, 1f) * 100f,
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1416,6 +1462,12 @@ private fun ReaderBottomBar(
                         onClick = { onOpenPanel(ReaderPanel.NOTES) },
                     )
                 }
+                ReaderControlButton(
+                    label = stringResource(R.string.reader_lock),
+                    icon = { LockIcon() },
+                    modifier = Modifier.weight(1f),
+                    onClick = onLock,
+                )
                 ReaderControlButton(
                     label = stringResource(R.string.reader_settings),
                     icon = { SettingsIcon() },
@@ -1533,13 +1585,18 @@ private fun DirectoryPanel(
         }
     }
 
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier
             .fillMaxSize()
             .testTag("reader_directory_panel"),
-        shape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
+        shape = RoundedCornerShape(
+            topEnd = if (design.isModern) 24.dp else 20.dp,
+            bottomEnd = if (design.isModern) 24.dp else 20.dp,
+        ),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
+        tonalElevation = if (design.isModern) 0.dp else 4.dp,
+        shadowElevation = if (design.isModern && !design.isDark) 6.dp else 0.dp,
     ) {
         Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp, top = 12.dp)) {
             Row(
@@ -1552,15 +1609,40 @@ private fun DirectoryPanel(
                 )
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.testTag("reader_directory_sort")) {
-                    AppIconButton(
-                        contentDescription = sortToggleDescription,
-                        onClick = onToggleDirectoryOrder,
+                    Row(
+                        modifier = Modifier
+                            .clip(
+                                if (design.isModern) {
+                                    RoundedCornerShape(50)
+                                } else {
+                                    RoundedCornerShape(8.dp)
+                                },
+                            )
+                            .background(
+                                if (design.isModern) {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .clickable(
+                                onClickLabel = sortToggleDescription,
+                                onClick = onToggleDirectoryOrder,
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (state.directoryReversed) {
                             SortDescendingIcon()
                         } else {
                             SortAscendingIcon()
                         }
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            text = sortCurrentLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
                 Box(Modifier.testTag("reader_directory_close")) {
@@ -1591,13 +1673,23 @@ private fun DirectoryPanel(
                     )
                 }
                 Spacer(Modifier.size(10.dp))
-                Text(
-                    text = state.title,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = stringResource(
+                            R.string.reader_directory_chapter_count,
+                            state.chapters.size,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             if (state.chapters.isEmpty()) {
@@ -1640,7 +1732,13 @@ private fun DirectoryPanel(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("reader_chapter_${chapter.startOffset}")
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(
+                                        if (design.isModern) {
+                                            RoundedCornerShape(12.dp)
+                                        } else {
+                                            RoundedCornerShape(8.dp)
+                                        },
+                                    )
                                     .background(
                                         if (selected) {
                                             MaterialTheme.colorScheme.primaryContainer
@@ -1651,7 +1749,11 @@ private fun DirectoryPanel(
                                     .combinedClickable(
                                         onClick = { onChapterClick(chapter) },
                                         onLongClick = {
-                                            if (annotationsEnabled) menuChapter = chapter
+                                            if (annotationsEnabled &&
+                                                state.settings.showChapterCommentEntry
+                                            ) {
+                                                menuChapter = chapter
+                                            }
                                         },
                                     )
                                     .padding(
@@ -1672,6 +1774,7 @@ private fun DirectoryPanel(
                             }
                             AppActionMenu(
                                 expanded = annotationsEnabled &&
+                                    state.settings.showChapterCommentEntry &&
                                     menuChapter?.startOffset == chapter.startOffset,
                                 onDismissRequest = { menuChapter = null },
                             ) {
@@ -1701,11 +1804,16 @@ private fun NotesPanel(
     val groups = remember(state.bookmarks, state.comments, state.title) {
         buildNoteGroups(state)
     }
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shape = RoundedCornerShape(
+            topStart = if (design.isModern) 24.dp else 22.dp,
+            topEnd = if (design.isModern) 24.dp else 22.dp,
+        ),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
+        tonalElevation = if (design.isModern) 0.dp else 4.dp,
+        shadowElevation = if (design.isModern && !design.isDark) 6.dp else 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -1948,11 +2056,16 @@ private fun ReaderSettingsPanel(
     onSettingsChange: (ReaderSettings) -> Unit,
     onClose: () -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxSize(),
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        shape = RoundedCornerShape(
+            topStart = if (design.isModern) 24.dp else 22.dp,
+            topEnd = if (design.isModern) 24.dp else 22.dp,
+        ),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
+        tonalElevation = if (design.isModern) 0.dp else 4.dp,
+        shadowElevation = if (design.isModern && !design.isDark) 6.dp else 0.dp,
     ) {
         Column(
             modifier = Modifier
@@ -2095,6 +2208,7 @@ private fun ReaderSettingSlider(
     valueText: String,
     onValueChange: (Float) -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2105,11 +2219,25 @@ private fun ReaderSettingSlider(
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.weight(1f))
-            Text(
-                text = valueText,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (design.isModern) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                ) {
+                    Text(
+                        text = valueText,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            } else {
+                Text(
+                    text = valueText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Slider(
             value = value,

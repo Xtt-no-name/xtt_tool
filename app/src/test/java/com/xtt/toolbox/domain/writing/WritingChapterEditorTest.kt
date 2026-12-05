@@ -211,6 +211,90 @@ class WritingChapterEditorTest {
         WritingDocumentEditor.validate(updated)
     }
 
+    @Test
+    fun insertingNewlineAtImageAnchorWithShiftKeepsLineAboveImage() {
+        val draft = draftWithImage(anchor = "第一段\n".length)
+        val inserted = draft.text.substring(0, 4) + "\n" + draft.text.substring(4)
+        val updated = WritingChapterEditor.updateText(
+            draft,
+            inserted,
+            shiftAnchorAtEditStart = true,
+        )
+        assertEquals("第一段\n\n第二段", updated.text)
+        assertEquals("第一段\n\n".length, updated.images.single().anchor)
+    }
+
+    @Test
+    fun indentingNewLineAtImageAnchorWithShiftKeepsIndentAboveImage() {
+        val draft = draftWithImage(anchor = "第一段\n".length)
+        val updated = WritingChapterEditor.replaceText(
+            draft,
+            4,
+            4,
+            "\n　　",
+            shiftAnchorAtEditStart = true,
+        )
+        assertEquals("第一段\n\n　　第二段", updated.text)
+        assertEquals("第一段\n\n　　".length, updated.images.single().anchor)
+    }
+
+    @Test
+    fun insertingBelowImageAnchorWithoutShiftKeepsAnchor() {
+        val draft = draftWithImage(anchor = "第一段\n".length)
+        val updated = WritingChapterEditor.replaceText(draft, 4, 4, "正文")
+        assertEquals("第一段\n正文第二段", updated.text)
+        assertEquals(4, updated.images.single().anchor)
+    }
+
+    @Test
+    fun deletingLineAboveImageMovesAnchorBack() {
+        val draft = draftWithImage(
+            text = "第一段\n第二段\n第三段",
+            anchor = "第一段\n第二段\n".length,
+        )
+        val updated = WritingChapterEditor.replaceText(
+            draft,
+            0,
+            "第一段\n".length,
+            "",
+            shiftAnchorAtEditStart = true,
+        )
+        assertEquals("第二段\n第三段", updated.text)
+        assertEquals("第二段\n".length, updated.images.single().anchor)
+    }
+
+    @Test
+    fun insertingNewlineAboveImageWithFollowingNewlineShiftsAnchor() {
+        val draft = draftWithImage(text = "第一段\n\n第二段", anchor = 4)
+        val updated = WritingChapterEditor.updateText(
+            draft = draft,
+            text = "第一段\n\n\n　　\n第二段",
+            shiftAnchorAtEditStart = true,
+            editOffset = 4,
+        )
+        assertEquals(8, updated.images.single().anchor)
+    }
+
+    private fun draftWithImage(
+        text: String = "第一段\n第二段",
+        anchor: Int = 4,
+    ): WritingChapterDraft {
+        val document = WritingDocumentEditor.blank(book())
+        val loaded = WritingChapterEditor.load(
+            document,
+            document.document.chapters.single().chapterId,
+        )!!
+        return WritingChapterEditor.updateText(loaded, text).copy(
+            images = listOf(
+                WritingChapterImage(
+                    anchor = anchor,
+                    blockId = "image-anchor-block",
+                    resourceId = "resource",
+                ),
+            ),
+        )
+    }
+
     private fun book(): Book = Book(
         bookId = UUID.randomUUID().toString(),
         title = "编辑测试",

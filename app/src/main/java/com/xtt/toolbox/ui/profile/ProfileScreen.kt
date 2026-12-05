@@ -1,8 +1,10 @@
 package com.xtt.toolbox.ui.profile
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,20 +16,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -36,18 +38,19 @@ import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.R
 import com.xtt.toolbox.data.profile.AvatarImageState
 import com.xtt.toolbox.data.profile.ProfileRules
-import com.xtt.toolbox.data.update.UpdateCheckResult
-import com.xtt.toolbox.data.update.UpdateChecker
 import com.xtt.toolbox.domain.writing.WritingDailyStat
 import com.xtt.toolbox.ui.components.AppSectionCard
 import com.xtt.toolbox.ui.components.BackupIcon
+import com.xtt.toolbox.ui.components.ChevronRightIcon
 import com.xtt.toolbox.ui.components.InfoIcon
+import com.xtt.toolbox.ui.components.InsetDivider
 import com.xtt.toolbox.ui.components.PenIcon
 import com.xtt.toolbox.ui.components.SectionHeader
+import com.xtt.toolbox.ui.components.StatusPill
 import com.xtt.toolbox.ui.components.TextLinesIcon
-import com.xtt.toolbox.ui.reading.ExternalLinkLauncher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
+import com.xtt.toolbox.ui.update.UpdateCheckDialog
 
 @Composable
 fun ProfileScreen(
@@ -64,6 +67,7 @@ fun ProfileScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val design = MaterialTheme.xttDesign
     val versionName = remember {
         runCatching {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
@@ -100,69 +104,61 @@ fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         item(key = "profile_header") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ProfileAvatar(
-                    avatarState = avatarState,
-                    onClick = onPickAvatar,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = profileState.nickname,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clickable {
-                                nicknameDraft = profileState.nickname
-                                nicknameError = null
-                                editingNickname = true
-                            },
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    PenIcon(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clickable {
-                                nicknameDraft = profileState.nickname
-                                nicknameError = null
-                                editingNickname = true
-                            },
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "本地个人资料 · 不登录、不联网",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "点击头像更换 · 昵称用于应用内显示",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                if (profileState.avatarPath != null) {
-                    TextButton(onClick = onClearAvatar) {
-                        Text("恢复默认头像")
+            val onEditNickname: () -> Unit = {
+                nicknameDraft = profileState.nickname
+                nicknameError = null
+                editingNickname = true
+            }
+            if (design.isModern) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    AppSectionCard {
+                        ProfileHeader(
+                            nickname = profileState.nickname,
+                            avatarState = avatarState,
+                            showClearAvatar = profileState.avatarPath != null,
+                            onPickAvatar = onPickAvatar,
+                            onEditNickname = onEditNickname,
+                            onClearAvatar = onClearAvatar,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
+                    AppSectionCard {
+                        WritingHeatmap(
+                            stats = writingHistory,
+                            selectedDate = selectedHeatmapDate,
+                            onSelectedDateChange = { selectedHeatmapDate = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                        )
                     }
                 }
-                Spacer(Modifier.height(18.dp))
-                WritingHeatmap(
-                    stats = writingHistory,
-                    selectedDate = selectedHeatmapDate,
-                    onSelectedDateChange = { selectedHeatmapDate = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ProfileHeader(
+                        nickname = profileState.nickname,
+                        avatarState = avatarState,
+                        showClearAvatar = profileState.avatarPath != null,
+                        onPickAvatar = onPickAvatar,
+                        onEditNickname = onEditNickname,
+                        onClearAvatar = onClearAvatar,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    WritingHeatmap(
+                        stats = writingHistory,
+                        selectedDate = selectedHeatmapDate,
+                        onSelectedDateChange = { selectedHeatmapDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
         item(key = "settings") {
@@ -188,6 +184,9 @@ fun ProfileScreen(
                         description = "导出作品、正文、图片、统计和个人资料",
                         onClick = onBackup,
                     )
+                    if (design.isModern) {
+                        InsetDivider()
+                    }
                     ProfileActionRow(
                         icon = { BackupIcon(Modifier.size(20.dp)) },
                         title = "恢复本地备份",
@@ -207,18 +206,28 @@ fun ProfileScreen(
                         description = "版本、本地存储与隐私说明",
                         onClick = { showAbout = true },
                     )
+                    if (design.isModern) {
+                        InsetDivider()
+                    }
                     ProfileActionRow(
                         icon = { InfoIcon(Modifier.size(20.dp)) },
                         title = "应用版本",
                         description = versionName,
                         onClick = {},
+                        showChevron = false,
                     )
+                    if (design.isModern) {
+                        InsetDivider()
+                    }
                     ProfileActionRow(
                         icon = { InfoIcon(Modifier.size(20.dp)) },
                         title = "检查更新",
-                        description = "查询 GitHub 最新稳定版本",
+                        description = "查询最新稳定版本（支持国内加速）",
                         onClick = { showUpdateCheck = true },
                     )
+                    if (design.isModern) {
+                        InsetDivider()
+                    }
                     ProfileActionRow(
                         icon = { TextLinesIcon(Modifier.size(20.dp)) },
                         title = "应用内显示名称",
@@ -303,110 +312,123 @@ fun ProfileScreen(
             currentVersion = versionName,
             currentVersionCode = versionCode,
             onDismiss = { showUpdateCheck = false },
+            onMessage = onShowMessage,
         )
     }
 }
 
 @Composable
-private fun UpdateCheckDialog(
-    currentVersion: String,
-    currentVersionCode: Int,
-    onDismiss: () -> Unit,
+private fun ProfileHeader(
+    nickname: String,
+    avatarState: AvatarImageState,
+    showClearAvatar: Boolean,
+    onPickAvatar: () -> Unit,
+    onEditNickname: () -> Unit,
+    onClearAvatar: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
-    var attempt by remember { mutableStateOf(0) }
-    var result by remember { mutableStateOf<UpdateCheckResult?>(null) }
-    var linkError by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(attempt) {
-        result = null
-        linkError = null
-        result = withContext(Dispatchers.IO) {
-            UpdateChecker.check(currentVersion, currentVersionCode)
+    val design = MaterialTheme.xttDesign
+    if (design.isModern) {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ProfileAvatar(
+                avatarState = avatarState,
+                onClick = onPickAvatar,
+                size = 64.dp,
+            )
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = nickname,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clickable(onClick = onEditNickname),
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    PenIcon(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable(onClick = onEditNickname),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill("本地离线")
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "点击头像更换",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (showClearAvatar) {
+                    TextButton(
+                        onClick = onClearAvatar,
+                        contentPadding = PaddingValues(0.dp),
+                    ) {
+                        Text("恢复默认头像")
+                    }
+                }
+            }
+        }
+        return
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ProfileAvatar(
+            avatarState = avatarState,
+            onClick = onPickAvatar,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = nickname,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clickable(onClick = onEditNickname),
+                style = MaterialTheme.typography.titleLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.width(6.dp))
+            PenIcon(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable(onClick = onEditNickname),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "本地个人资料 · 不登录、不联网",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "点击头像更换 · 昵称用于应用内显示",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (showClearAvatar) {
+            TextButton(onClick = onClearAvatar) {
+                Text("恢复默认头像")
+            }
         }
     }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("检查更新") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                when (val current = result) {
-                    null -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Text("正在查询 GitHub 最新稳定 Release…")
-                        }
-                    }
-
-                    is UpdateCheckResult.UpToDate -> {
-                        Text("当前已是最新版本。")
-                        Text("当前版本：${current.currentVersion}")
-                        Text("最新稳定版本：${current.latestVersion}")
-                    }
-
-                    is UpdateCheckResult.Available -> {
-                        Text("发现新版本 ${current.info.latestVersion}")
-                        Text("当前版本：${current.info.currentVersion}")
-                        Text(
-                            "将通过浏览器打开本项目 GitHub Release 的 APK 下载链接。" +
-                                "下载完成后，安装必须由 Android 系统确认；应用不会静默安装。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (current.info.apkSha256 != null) {
-                            Text(
-                                "SHA-256：${current.info.apkSha256}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        linkError?.let {
-                            Text(it, color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-
-                    is UpdateCheckResult.Failure -> {
-                        Text("检查失败：${current.message}")
-                        Text(
-                            "请检查网络后重试；也可以在 GitHub Release 页面手动下载。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            when (val current = result) {
-                is UpdateCheckResult.Available -> {
-                    TextButton(
-                        onClick = {
-                            if (!ExternalLinkLauncher.open(context, current.info.apkUrl)) {
-                                linkError = "无法打开下载链接，请手动访问 GitHub Release"
-                            }
-                        },
-                    ) { Text("打开下载页") }
-                }
-
-                is UpdateCheckResult.Failure -> {
-                    TextButton(onClick = { attempt += 1 }) { Text("重试") }
-                }
-
-                else -> {
-                    TextButton(onClick = onDismiss) { Text("关闭") }
-                }
-            }
-        },
-        dismissButton = {
-            if (result is UpdateCheckResult.Available) {
-                TextButton(onClick = onDismiss) { Text("关闭") }
-            }
-        },
-    )
 }
 
 @Composable
@@ -415,15 +437,32 @@ private fun ProfileActionRow(
     title: String,
     description: String,
     onClick: () -> Unit,
+    showChevron: Boolean = true,
 ) {
+    val design = MaterialTheme.xttDesign
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(
+                horizontal = 16.dp,
+                vertical = if (design.isModern) 16.dp else 14.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        icon()
+        if (design.isModern) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                icon()
+            }
+        } else {
+            icon()
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
@@ -436,6 +475,13 @@ private fun ProfileActionRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (design.isModern && showChevron) {
+            Spacer(Modifier.width(8.dp))
+            ChevronRightIcon(
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.outline,
+            )
         }
     }
 }

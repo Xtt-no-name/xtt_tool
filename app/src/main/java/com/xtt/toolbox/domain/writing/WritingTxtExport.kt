@@ -11,28 +11,35 @@ object WritingTxtExport {
     private const val IMAGE_PLACEHOLDER = "[图片]"
 
     fun build(document: WritingDocument): String {
-        val sections = document.document.chapters
-            .sortedBy { it.order }
-            .mapNotNull { chapter ->
-                val raw = document.text.substring(
-                    chapter.startOffset.coerceIn(0, document.text.length),
-                    chapter.endOffset.coerceIn(0, document.text.length),
-                )
-                val title = chapter.title.trim()
-                val headingStart = if (title.isNotEmpty() && startsWithTitle(raw, title)) {
-                    raw.indexOf('\n').let { if (it < 0) raw.length else it + 1 }
-                } else {
-                    0
-                }
-                val bodyStart = chapter.startOffset + headingStart
-                val body = raw.substring(headingStart)
-                val withImages = insertImagePlaceholders(document, chapter, bodyStart, body)
-                val section = buildString {
-                    if (title.isNotEmpty()) append(title).append('\n')
-                    append(withImages.trimEnd('\n'))
-                }
-                section.takeIf { it.isNotBlank() || title.isNotEmpty() }
+        val chapters = document.document.chapters.sortedBy { it.order }
+        val assignedImageIds = mutableSetOf<String>()
+        val sections = chapters.mapIndexedNotNull { index, chapter ->
+            val raw = document.text.substring(
+                chapter.startOffset.coerceIn(0, document.text.length),
+                chapter.endOffset.coerceIn(0, document.text.length),
+            )
+            val title = chapter.title.trim()
+            val headingStart = if (title.isNotEmpty() && startsWithTitle(raw, title)) {
+                raw.indexOf('\n').let { if (it < 0) raw.length else it + 1 }
+            } else {
+                0
             }
+            val bodyStart = chapter.startOffset + headingStart
+            val body = raw.substring(headingStart)
+            val withImages = insertImagePlaceholders(
+                document = document,
+                chapter = chapter,
+                isLastChapter = index == chapters.lastIndex,
+                assignedImageIds = assignedImageIds,
+                bodyStart = bodyStart,
+                body = body,
+            )
+            val section = buildString {
+                if (title.isNotEmpty()) append(title).append('\n')
+                append(withImages.trimEnd('\n'))
+            }
+            section.takeIf { it.isNotBlank() || title.isNotEmpty() }
+        }
         return sections.joinToString("\n\n").trimEnd('\n')
     }
 
@@ -62,14 +69,18 @@ object WritingTxtExport {
     private fun insertImagePlaceholders(
         document: WritingDocument,
         chapter: com.xtt.toolbox.data.model.Chapter,
+        isLastChapter: Boolean,
+        assignedImageIds: MutableSet<String>,
         bodyStart: Int,
         body: String,
     ): String {
+        val includeEnd = isLastChapter || chapter.startOffset == chapter.endOffset
         val images = document.document.blocks
-            .filter {
-                it.type == BookBlockType.IMAGE &&
-                    it.startOffset >= chapter.startOffset &&
-                    it.startOffset <= chapter.endOffset
+            .filter { block ->
+                block.type == BookBlockType.IMAGE &&
+                    block.startOffset >= chapter.startOffset &&
+                    (if (includeEnd) block.startOffset <= chapter.endOffset else block.startOffset < chapter.endOffset) &&
+                    assignedImageIds.add(block.blockId)
             }
             .sortedBy { it.startOffset }
         if (images.isEmpty()) return body

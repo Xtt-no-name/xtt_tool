@@ -7,6 +7,7 @@ import com.xtt.toolbox.domain.content.BookTable
 import com.xtt.toolbox.domain.content.BookTableCell
 import com.xtt.toolbox.domain.content.BookTextAlign
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -178,9 +179,9 @@ class ReaderDocumentTest {
         assertTrue(normalized.lineHeightSp >= normalized.fontSizeSp + ReaderSettings.MIN_EXTRA_LINE_HEIGHT_SP)
         assertEquals(ReaderSettings.MIN_PARAGRAPH_SPACING_DP, normalized.paragraphSpacingDp)
         assertEquals(ReaderSettings.MAX_HORIZONTAL_PADDING_DP, normalized.horizontalPaddingDp)
-        assertTrue(normalized.showCommentBubbles)
-        assertTrue(normalized.showChapterCommentEntry)
-        assertTrue(normalized.enableLongPressMenu)
+        assertFalse(normalized.showCommentBubbles)
+        assertFalse(normalized.showChapterCommentEntry)
+        assertFalse(normalized.enableLongPressMenu)
     }
 
     @Test

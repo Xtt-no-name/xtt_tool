@@ -115,6 +115,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
     private var debounceJob: Job? = null
     private val saveMutex = Mutex()
     private var editGeneration = 0L
+    private var closing = false
     private var history = mutableListOf<HistoryEntry>()
     private var historyIndex = -1
     private val autoCloseOffsets = mutableSetOf<Int>()
@@ -129,6 +130,12 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
 
     fun open(bookId: String, chapterId: String) {
         viewModelScope.launch {
+            debounceJob?.cancel()
+            debounceJob = null
+            if (_uiState.value.visible && baseDocument != null && _uiState.value.draft != null) {
+                if (!flush()) return@launch
+            }
+            closing = false
             _uiState.update {
                 it.copy(
                     visible = true,
@@ -150,6 +157,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
                 return@launch
             }
             baseDocument = detail.document
+            pendingImages.values.forEach { imageImportService.discard(it) }
             pendingImages.clear()
             val chapter = detail.document.document.chapters.first { it.chapterId == chapterId }
             val initialDraft = if (!draft.text.contains('\n')) {
@@ -201,20 +209,42 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         selectionStart: Int,
         selectionEnd: Int,
         isComposing: Boolean = false,
+        shiftAnchorAtBoundary: Boolean = false,
     ) {
         val state = _uiState.value
         val draft = state.draft ?: return
         if (!isComposing &&
-            handleParagraphEnter(state, draft, text, selectionStart, selectionEnd)
+            handleParagraphEnter(
+                state,
+                draft,
+                text,
+                selectionStart,
+                selectionEnd,
+                shiftAnchorAtBoundary,
+            )
         ) {
             return
         }
-        if (!isComposing && state.autoPairEnabled &&
-            handleAutoPair(state, draft, text, selectionStart, selectionEnd)
+        // 成对标点逻辑自身严格校验单字符插入、跳过已补右标点和成对退格，
+        // 不会误伤拼音组合输入；因此不再用组合态整体屏蔽。
+        if (state.autoPairEnabled &&
+            handleAutoPair(
+                state,
+                draft,
+                text,
+                selectionStart,
+                selectionEnd,
+                shiftAnchorAtBoundary,
+            )
         ) {
             return
         }
-        val updated = WritingChapterEditor.updateText(draft, text)
+        val updated = WritingChapterEditor.updateText(
+            draft,
+            text,
+            shiftAnchorAtEditStart = shiftAnchorAtBoundary,
+            editOffset = minOf(state.selectionStart, selectionStart),
+        )
         if (updated.text == draft.text) {
             _uiState.update {
                 it.copy(
@@ -236,6 +266,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         newText: String,
         selectionStart: Int,
         selectionEnd: Int,
+        shiftAnchorAtBoundary: Boolean,
     ): Boolean {
         if (selectionStart != selectionEnd) return false
         val oldText = draft.text
@@ -251,7 +282,12 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         if (!isParagraphRange(draft, oldStart, oldEnd)) return false
 
         val result = WritingParagraph.replaceSelection(oldText, oldStart, oldEnd)
-        val updated = WritingChapterEditor.updateText(draft, result.text)
+        val updated = WritingChapterEditor.updateText(
+            draft,
+            result.text,
+            shiftAnchorAtEditStart = shiftAnchorAtBoundary,
+            editOffset = oldStart,
+        )
         val offsets = WritingPunctuation.adjustOffsets(
             oldText,
             result.text,
@@ -284,6 +320,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         newText: String,
         selectionStart: Int,
         selectionEnd: Int,
+        shiftAnchorAtBoundary: Boolean,
     ): Boolean {
         val edit = WritingPunctuation.applyAutoPair(
             oldText = draft.text,
@@ -300,7 +337,12 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
             }
             return true
         }
-        val updated = WritingChapterEditor.updateText(draft, edit.text)
+        val updated = WritingChapterEditor.updateText(
+            draft,
+            edit.text,
+            shiftAnchorAtEditStart = shiftAnchorAtBoundary,
+            editOffset = state.selectionStart,
+        )
         autoCloseOffsets.clear()
         autoCloseOffsets += edit.autoCloseOffsets
         applyDraft(updated, edit.cursor, edit.cursor, edit.autoCloseOffsets)
@@ -313,6 +355,34 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         val draft = state.draft ?: return
         val start = state.selectionStart.coerceIn(0, draft.text.length)
         val end = state.selectionEnd.coerceIn(start, draft.text.length)
+        // 快捷标点栏复用键盘输入同一套成对逻辑，保证设置中的“自动成对”生效。
+        if (state.autoPairEnabled && value.length == 1) {
+            val candidateText = draft.text.substring(0, start) + value +
+                draft.text.substring(end)
+            val candidateCursor = start + value.length
+            val edit = WritingPunctuation.applyAutoPair(
+                oldText = draft.text,
+                oldSelectionStart = start,
+                oldSelectionEnd = end,
+                newText = candidateText,
+                newSelectionStart = candidateCursor,
+                newSelectionEnd = candidateCursor,
+                autoCloseOffsets = autoCloseOffsets,
+            )
+            if (edit != null) {
+                autoCloseOffsets.clear()
+                autoCloseOffsets += edit.autoCloseOffsets
+                if (edit.text == draft.text) {
+                    _uiState.update {
+                        it.copy(selectionStart = edit.cursor, selectionEnd = edit.cursor)
+                    }
+                    return
+                }
+                val updated = WritingChapterEditor.updateText(draft, edit.text)
+                applyDraft(updated, edit.cursor, edit.cursor, edit.autoCloseOffsets)
+                return
+            }
+        }
         val updated = WritingChapterEditor.replaceText(draft, start, end, value)
         val offsets = WritingPunctuation.adjustOffsetsForRange(
             oldStart = start,
@@ -346,12 +416,11 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
             _uiState.update { it.copy(imageCropBusy = true, message = null) }
             imageImportService.loadCropSource(uri).fold(
                 onSuccess = { source ->
-                    _uiState.value.imageCropSource
-                        ?.takeIf { it !== source }
-                        ?.recycle()
+                    val previous = _uiState.value.imageCropSource
                     _uiState.update {
                         it.copy(imageCropSource = source, imageCropBusy = false)
                     }
+                    releaseCropSource(previous?.takeIf { it !== source })
                 },
                 onFailure = { error ->
                     _uiState.update {
@@ -368,17 +437,20 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
     fun cancelImageCrop() {
         val source = _uiState.value.imageCropSource
         _uiState.update { it.copy(imageCropSource = null, imageCropBusy = false) }
-        source?.recycle()
+        releaseCropSource(source)
     }
 
     fun confirmImageCrop(rect: WritingImageCropRect) {
         val state = _uiState.value
+        if (state.imageCropBusy) return
         val source = state.imageCropSource ?: return
         val bookId = state.bookId ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(imageCropBusy = true) }
             val bytes = runCatching {
-                imageImportService.cropToJpegBytes(source, rect)
+                withContext(Dispatchers.Default) {
+                    imageImportService.cropToJpegBytes(source, rect)
+                }
             }.getOrElse { error ->
                 _uiState.update {
                     it.copy(
@@ -399,8 +471,18 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
             }
             insertImportedImage(imported)
             _uiState.update { it.copy(imageCropSource = null, imageCropBusy = false) }
-            source.recycle()
+            releaseCropSource(source)
         }
+    }
+
+    /**
+     * 只释放未交给 UI 绘制的源图。preview 可能仍被 Dialog 或 RenderThread 引用，
+     * 同步回收会触发 "trying to use a recycled bitmap"，因此交由 GC 安全回收。
+     */
+    private fun releaseCropSource(source: WritingImageCropSource?) {
+        if (source == null) return
+        val bitmap = source.source
+        if (bitmap !== source.preview && !bitmap.isRecycled) bitmap.recycle()
     }
 
     private fun insertImportedImage(imported: ImportedWritingImage) {
@@ -809,10 +891,24 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(message = null) }
     }
 
+    /** 页面切后台时在 ViewModel 作用域内刷盘，避免受 Composition 销毁影响。 */
+    fun flushOnStop() {
+        if (!_uiState.value.visible || closing) return
+        viewModelScope.launch {
+            flush()
+        }
+    }
+
     /** 保存并返回详情；失败时保持编辑器打开。 */
     fun close() {
+        if (closing || !_uiState.value.visible) return
+        closing = true
         viewModelScope.launch {
-            if (flush()) closeEditorInternal()
+            try {
+                if (flush()) closeEditorInternal()
+            } finally {
+                closing = false
+            }
         }
     }
 
@@ -868,9 +964,9 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
     private suspend fun saveNow(
         draft: WritingChapterDraft,
         state: WritingEditorUiState,
-    ): Boolean {
-        val base = baseDocument ?: return false
-        val bookId = state.bookId ?: return false
+    ): Boolean = saveMutex.withLock {
+        val base = baseDocument ?: return@withLock false
+        val bookId = state.bookId ?: return@withLock false
         val beforeCount = WritingTextStats.totalCount(
             base,
             settingsStore.excludePunctuation.value,
@@ -897,25 +993,23 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
                     message = error.message ?: "内容格式无效，未保存",
                 )
             }
-            return false
+            return@withLock false
         }
-        val result = saveMutex.withLock {
-            if (pendingSnapshot.isEmpty()) {
-                documentService.saveChecked(
-                    updated,
-                    expectedContentHash = base.book.contentHash,
-                )
-            } else {
-                documentService.saveCheckedWithResources(
-                    document = updated,
-                    expectedContentHash = base.book.contentHash,
-                    newResources = pendingSnapshot.values.map {
-                        ExtractedResource(it.resource, it.bytes)
-                    },
-                )
-            }
+        val result = if (pendingSnapshot.isEmpty()) {
+            documentService.saveChecked(
+                updated,
+                expectedContentHash = base.book.contentHash,
+            )
+        } else {
+            documentService.saveCheckedWithResources(
+                document = updated,
+                expectedContentHash = base.book.contentHash,
+                newResources = pendingSnapshot.values.map {
+                    ExtractedResource(it.resource, it.bytes)
+                },
+            )
         }
-        return when (result) {
+        when (result) {
             is WritingSaveResult.Saved -> {
                 baseDocument = result.document
                 runCatching {

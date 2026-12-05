@@ -6,6 +6,7 @@ import com.xtt.toolbox.data.model.ChapterDetectionSource
 import com.xtt.toolbox.data.model.Comment
 import com.xtt.toolbox.data.model.CommentType
 import com.xtt.toolbox.domain.chapter.ChapterCandidate
+import com.xtt.toolbox.domain.reading.ReaderSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -71,6 +72,31 @@ class ReaderUiStateTest {
         assertNull(closed.activePanel)
         assertTrue(closed.controlsVisible)
         assertFalse(closed.toggleReaderControls().controlsVisible)
+    }
+
+    @Test
+    fun annotationSwitchesDefaultToOff() {
+        val settings = ReaderSettings.Default
+
+        assertFalse(settings.showCommentBubbles)
+        assertFalse(settings.showChapterCommentEntry)
+        assertFalse(settings.enableLongPressMenu)
+    }
+
+    @Test
+    fun lockedStateBlocksControlsAndPanelsUntilUnlocked() {
+        val state = ReaderUiState(controlsVisible = true, activePanel = ReaderPanel.DIRECTORY)
+        val locked = state.lock()
+
+        assertTrue(locked.isLocked)
+        assertFalse(locked.controlsVisible)
+        assertNull(locked.activePanel)
+        assertEquals(locked, locked.toggleReaderControls())
+        assertEquals(locked, locked.openReaderPanel(ReaderPanel.NOTES))
+
+        val unlocked = locked.unlock()
+        assertFalse(unlocked.isLocked)
+        assertTrue(unlocked.toggleReaderControls().controlsVisible)
     }
 
     @Test

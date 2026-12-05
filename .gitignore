@@ -19,3 +19,9 @@ local.properties
 hs_err_pid*
 *.jks
 *.keystore
+keystore.properties
+.idea/
+*.apk
+*.aab
+/release_test/
+/book/

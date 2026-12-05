@@ -1,5 +1,9 @@
 package com.xtt.toolbox.ui.writing
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
@@ -117,6 +121,11 @@ fun WritingEditorScreen(
     modifier: Modifier = Modifier,
 ) {
     val onTextChange = callbacks.onTextChange
+    // 图片分片需要把“位于图片上方”的偏置传给领域层；未接线时回退到普通回调。
+    val onTextChangeWithBias: (String, Int, Int, Boolean, Boolean) -> Unit =
+        callbacks.onTextChangeWithBias ?: { text, start, end, isComposing, _ ->
+            onTextChange(text, start, end, isComposing)
+        }
     val onTitleChange = callbacks.onTitleChange
     val onBack = callbacks.onBack
     val onPreview = callbacks.onPreview
@@ -427,7 +436,7 @@ fun WritingEditorScreen(
                         selectedImageId = selectedImageId,
                         onSelectImage = { selectedImageId = it },
                         onClearImageSelection = { selectedImageId = null },
-                        onTextChange = onTextChange,
+                        onTextChange = onTextChangeWithBias,
                         onDeleteImage = onDeleteImage,
                         onConsumeInsertedImageFocus = onConsumeInsertedImageFocus,
                         scrollState = editorScroll,
@@ -602,7 +611,14 @@ private fun WritingEditorTopBar(
     onSmartFormat: () -> Unit,
     onToolbox: () -> Unit,
 ) {
-    Surface(color = MaterialTheme.colorScheme.background) {
+    val design = MaterialTheme.xttDesign
+    Surface(
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+    ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -616,7 +632,15 @@ private fun WritingEditorTopBar(
             Spacer(Modifier.weight(1f))
             Text(
                 text = "$wordCount 字",
-                modifier = Modifier.padding(end = 4.dp),
+                modifier = if (design.isModern) {
+                    Modifier
+                        .padding(end = 8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                } else {
+                    Modifier.padding(end = 4.dp)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -654,10 +678,23 @@ private fun WritingFormatBar(
     onQuote: () -> Unit,
     onParagraph: () -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-        tonalElevation = 1.dp,
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+        },
+        tonalElevation = if (design.isModern) 0.dp else 1.dp,
+        border = if (design.isModern) {
+            BorderStroke(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+        } else {
+            null
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -694,10 +731,24 @@ private fun WritingQuickBar(
     onInsertPunctuation: (String) -> Unit,
     onImage: () -> Unit,
     onSettings: () -> Unit,
-) {    Surface(
+) {
+    val design = MaterialTheme.xttDesign
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
-        tonalElevation = 3.dp,
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.98f)
+        },
+        tonalElevation = if (design.isModern) 0.dp else 3.dp,
+        border = if (design.isModern) {
+            BorderStroke(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+        } else {
+            null
+        },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -718,7 +769,14 @@ private fun WritingQuickBar(
                                 modifier = Modifier
                                     .heightIn(min = 44.dp)
                                     .widthIn(min = 42.dp)
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(RoundedCornerShape(if (design.isModern) 10.dp else 6.dp))
+                                    .background(
+                                        if (design.isModern) {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        } else {
+                                            Color.Transparent
+                                        },
+                                    )
                                     .clickable(
                                         role = Role.Button,
                                         onClick = { onInsertPunctuation(value) },
@@ -1134,11 +1192,28 @@ private fun WritingFindPanel(
     onReplaceAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
+    val panelShape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .imePadding()
-            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
+            .then(
+                if (design.isModern) {
+                    Modifier
+                        .clip(panelShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .border(
+                            width = 0.75.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = panelShape,
+                        )
+                        .padding(16.dp)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

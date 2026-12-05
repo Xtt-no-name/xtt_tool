@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
@@ -15,60 +17,67 @@ class SqliteShelfGroupRepository(
     private val database: BookDatabaseHelper,
     private val books: BookRepository,
 ) : ShelfGroupRepository {
+    private val mutationMutex = Mutex()
     private val _groups = MutableStateFlow<List<ShelfGroup>>(emptyList())
     override val groups: StateFlow<List<ShelfGroup>> = _groups.asStateFlow()
 
     override suspend fun reload() = withContext(Dispatchers.IO) {
-        _groups.value = database.readShelfGroups()
+        mutationMutex.withLock {
+            _groups.value = database.readShelfGroups()
+        }
     }
 
     override suspend fun create(
         shelfType: ShelfType,
         name: String,
     ): Result<ShelfGroup> = withContext(Dispatchers.IO) {
-        runCatching {
-            val normalized = normalizeName(name)
-            require(normalized.isNotEmpty()) { "分组名称不能为空" }
-            require(
-                _groups.value.none {
-                    it.shelfType == shelfType && it.name.equals(normalized, ignoreCase = true)
-                },
-            ) { "该书架已存在同名分组" }
-            val now = System.currentTimeMillis()
-            val group = ShelfGroup(
-                groupId = UUID.randomUUID().toString(),
-                shelfType = shelfType,
-                name = normalized,
-                isHidden = false,
-                createdAt = now,
-                updatedAt = now,
-            )
-            database.insertShelfGroup(group)
-            _groups.update { current -> current + group }
-            group
+        mutationMutex.withLock {
+            runCatching {
+                val normalized = normalizeName(name)
+                require(normalized.isNotEmpty()) { "分组名称不能为空" }
+                val latest = database.readShelfGroups()
+                require(
+                    latest.none {
+                        it.shelfType == shelfType && it.name.equals(normalized, ignoreCase = true)
+                    },
+                ) { "该书架已存在同名分组" }
+                val now = System.currentTimeMillis()
+                val group = ShelfGroup(
+                    groupId = UUID.randomUUID().toString(),
+                    shelfType = shelfType,
+                    name = normalized,
+                    isHidden = false,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+                database.insertShelfGroup(group)
+                _groups.value = latest + group
+                group
+            }
         }
     }
 
     override suspend fun rename(groupId: String, name: String): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val normalized = normalizeName(name)
-                require(normalized.isNotEmpty()) { "分组名称不能为空" }
-                val group = _groups.value.firstOrNull { it.groupId == groupId }
-                    ?: error("分组不存在")
-                require(
-                    _groups.value.none {
-                        it.groupId != groupId &&
-                            it.shelfType == group.shelfType &&
-                            it.name.equals(normalized, ignoreCase = true)
-                    },
-                ) { "该书架已存在同名分组" }
-                val now = System.currentTimeMillis()
-                if (!database.renameShelfGroup(groupId, normalized, now)) {
-                    error("分组不存在")
-                }
-                _groups.update { current ->
-                    current.map {
+            mutationMutex.withLock {
+                runCatching {
+                    val normalized = normalizeName(name)
+                    require(normalized.isNotEmpty()) { "分组名称不能为空" }
+                    val latest = database.readShelfGroups()
+                    val group = latest.firstOrNull { it.groupId == groupId }
+                        ?: error("分组不存在")
+                    require(
+                        latest.none {
+                            it.groupId != groupId &&
+                                it.shelfType == group.shelfType &&
+                                it.name.equals(normalized, ignoreCase = true)
+                        },
+                    ) { "该书架已存在同名分组" }
+                    val now = System.currentTimeMillis()
+                    if (!database.renameShelfGroup(groupId, normalized, now)) {
+                        error("分组不存在")
+                    }
+                    _groups.value = latest.map {
                         if (it.groupId == groupId) {
                             it.copy(name = normalized, updatedAt = now)
                         } else {
@@ -81,28 +90,32 @@ class SqliteShelfGroupRepository(
 
     override suspend fun delete(groupId: String): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                if (!database.deleteShelfGroupAndUngroupBooks(groupId)) {
-                    error("分组不存在")
+            mutationMutex.withLock {
+                runCatching {
+                    if (!database.deleteShelfGroupAndUngroupBooks(groupId)) {
+                        error("分组不存在")
+                    }
+                    _groups.update { current -> current.filterNot { it.groupId == groupId } }
+                    books.reload()
                 }
-                _groups.update { current -> current.filterNot { it.groupId == groupId } }
-                books.reload()
             }
         }
 
     override suspend fun setHidden(groupId: String, hidden: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
-            runCatching {
-                val now = System.currentTimeMillis()
-                if (!database.setShelfGroupHidden(groupId, hidden, now)) {
-                    error("分组不存在")
-                }
-                _groups.update { current ->
-                    current.map {
-                        if (it.groupId == groupId) {
-                            it.copy(isHidden = hidden, updatedAt = now)
-                        } else {
-                            it
+            mutationMutex.withLock {
+                runCatching {
+                    val now = System.currentTimeMillis()
+                    if (!database.setShelfGroupHidden(groupId, hidden, now)) {
+                        error("分组不存在")
+                    }
+                    _groups.update { current ->
+                        current.map {
+                            if (it.groupId == groupId) {
+                                it.copy(isHidden = hidden, updatedAt = now)
+                            } else {
+                                it
+                            }
                         }
                     }
                 }

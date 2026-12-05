@@ -368,10 +368,11 @@ class BookDatabaseHelper(
         val db = writableDatabase
         db.beginTransaction()
         try {
+            val values = book.toDocumentUpdateValues()
             val updated = if (!enforceExpectedHash) {
                 db.update(
                     TABLE_BOOKS,
-                    book.toValues(),
+                    values,
                     "$COL_BOOK_ID = ?",
                     arrayOf(book.bookId),
                 )
@@ -386,7 +387,7 @@ class BookDatabaseHelper(
                 } else {
                     arrayOf(book.bookId, expectedContentHash)
                 }
-                db.update(TABLE_BOOKS, book.toValues(), where, whereArgs)
+                db.update(TABLE_BOOKS, values, where, whereArgs)
             }
             if (updated != 1) {
                 if (enforceExpectedHash) return false
@@ -467,12 +468,29 @@ class BookDatabaseHelper(
             arrayOf(volumeId),
         ) == 1
 
-    fun deleteVolume(volumeId: String): Boolean =
-        writableDatabase.delete(
-            TABLE_BOOK_VOLUMES,
-            "$COL_VOL_VOLUME_ID = ?",
-            arrayOf(volumeId),
-        ) == 1
+    fun deleteVolume(volumeId: String): Boolean {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val deleted = db.delete(
+                TABLE_BOOK_VOLUMES,
+                "$COL_VOL_VOLUME_ID = ?",
+                arrayOf(volumeId),
+            )
+            if (deleted != 1) return false
+            // 同步清理仍指向该分卷的章节归属，避免产生悬空 volume_id。
+            db.update(
+                TABLE_CHAPTERS,
+                ContentValues().apply { putNull(COL_CH_VOLUME_ID) },
+                "$COL_CH_VOLUME_ID = ?",
+                arrayOf(volumeId),
+            )
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     fun readShelfGroups(): List<ShelfGroup> {
         val result = mutableListOf<ShelfGroup>()
@@ -764,6 +782,26 @@ class BookDatabaseHelper(
         put(COL_RES_SHA256, sha256)
         put(COL_RES_KIND, kind.name)
         putNullable(COL_RES_ALT, alt)
+    }
+
+    /**
+     * 文档保存只更新文档与书目本身字段，不覆盖可能被并发修改的分组、隐藏、阅读进度与最近打开时间。
+     */
+    private fun Book.toDocumentUpdateValues(): ContentValues = ContentValues().apply {
+        put(COL_TITLE, title)
+        putNullable(COL_AUTHOR, author)
+        putNullable(COL_LANGUAGE, language)
+        put(COL_SHELF_TYPE, shelfType.name)
+        put(COL_SOURCE_TYPE, sourceType.name)
+        putNullable(COL_SOURCE_URI, sourceUri)
+        putNullable(COL_CONTENT_LOCATION, contentLocation)
+        putNullable(COL_SOURCE_NAME, sourceName)
+        putNullable(COL_CONTENT_HASH, contentHash)
+        put(COL_CONTENT_SIZE, contentSize)
+        putNullable(COL_SOURCE_ENCODING, sourceEncoding)
+        put(COL_FORMAT, format.name)
+        putNullable(COL_ORIGIN_BOOK_ID, originBookId)
+        put(COL_UPDATED_AT, updatedAt)
     }
 
     private fun Book.toValues(): ContentValues = ContentValues().apply {

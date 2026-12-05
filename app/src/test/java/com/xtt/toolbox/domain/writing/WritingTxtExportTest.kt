@@ -146,6 +146,48 @@ class WritingTxtExportTest {
     }
 
     @Test
+    fun boundaryImageBetweenAdjacentChaptersIsExportedOnce() {
+        var document = WritingDocumentEditor.blank(book())
+        val firstId = document.document.chapters.single().chapterId
+        var first = WritingChapterEditor.load(document, firstId)!!
+        first = WritingChapterEditor.updateText(first, "第一章\n甲")
+        document = WritingChapterEditor.toDocument(document, first)
+        document = WritingDocumentEditor.addChapter(document, "第二章")
+        val secondId = document.document.chapters.maxByOrNull { it.order }!!.chapterId
+        var second = WritingChapterEditor.load(document, secondId)!!
+        second = WritingChapterEditor.updateText(second, "第二章\n乙")
+        document = WritingChapterEditor.toDocument(document, second)
+
+        val boundaryOffset = document.document.chapters.minByOrNull { it.order }!!.endOffset
+        val boundaryImage = BookBlock(
+            blockId = "boundary-img",
+            order = 99,
+            type = BookBlockType.IMAGE,
+            startOffset = boundaryOffset,
+            endOffset = boundaryOffset,
+            resourceId = "res-boundary",
+        )
+        val withBoundary = document.copy(
+            document = document.document.copy(
+                blocks = document.document.blocks + boundaryImage,
+                resources = listOf(
+                    BookResource(
+                        resourceId = "res-boundary",
+                        relativePath = "editor/images/boundary.png",
+                        mediaType = "image/png",
+                        sizeBytes = 1,
+                        sha256 = "boundary",
+                        kind = BookResourceKind.IMAGE,
+                    ),
+                ),
+            ),
+        )
+        val exported = WritingTxtExport.build(withBoundary)
+        val placeholderCount = Regex("""\[图片]""").findAll(exported).count()
+        assertEquals(1, placeholderCount)
+    }
+
+    @Test
     fun suggestedFileNameIsSafeUtf8TextName() {
         assertEquals("作品.txt", WritingTxtExport.suggestedFileName("作品"))
         assertFalse(WritingTxtExport.suggestedFileName("a/b:c").contains("/"))

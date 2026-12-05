@@ -261,4 +261,115 @@ class RegexChapterParserTest {
         assertEquals(1, chapters.size)
         assertEquals("正文 特别短篇", chapters.single().title)
     }
+
+    @Test
+    fun recognizesExtraChapterHeadingForms() {
+        val headings = listOf(
+            "番外篇第一章:那些年",
+            "番外篇第二章：铃儿响叮当",
+            "番外篇1婚礼和婚戒",
+            "番外篇2、标题",
+            "番外篇：十年",
+            "番外一 标题",
+            "番外 标题",
+            "独立番外篇1：标题",
+            "全订福利番外篇2：标题",
+            "福利番外篇3：标题",
+            "独家番外4：标题",
+            "外传",
+            "特别篇",
+            "完本感言：标题",
+            "完本感言",
+            "附录",
+        )
+        val text = headings.joinToString("\n") { "$it\n正文内容" }
+
+        val chapters = parser.parse(text).candidates
+
+        assertEquals(headings, chapters.map { it.title })
+    }
+
+    @Test
+    fun keepsDistinctExtraHeadingsWithPrefixTitles() {
+        val text = "番外\n正文一\n番外篇1 标题\n正文二\n番外篇10 标题\n正文三"
+
+        val titles = parser.parse(text).candidates.map { it.title }
+
+        assertEquals(listOf("番外", "番外篇1 标题", "番外篇10 标题"), titles)
+    }
+
+    @Test
+    fun extraChapterNumberDoesNotEnterMainSequence() {
+        val text = """
+            第一章 开始
+            正文一
+            第二章 继续
+            正文二
+            番外篇第一章:那些年
+            番外正文
+            番外篇1婚礼和婚戒
+            番外正文二
+        """.trimIndent()
+
+        val result = parser.parse(text)
+
+        assertEquals(
+            listOf("第一章 开始", "第二章 继续", "番外篇第一章:那些年", "番外篇1婚礼和婚戒"),
+            result.candidates.map { it.title },
+        )
+        assertTrue(result.warnings.none { it.contains("跳跃") || it.contains("回退") })
+    }
+
+    @Test
+    fun recognizesDecoratedExtraHeadings() {
+        val text = "【番外篇：十年】\n正文一\n【某书】独立番外篇1：标题\n正文二"
+
+        val titles = parser.parse(text).candidates.map { it.title }
+
+        assertEquals(listOf("番外篇：十年", "独立番外篇1：标题"), titles)
+    }
+
+    @Test
+    fun keepsLegacySpecialHeadingsAndBodyPrefixes() {
+        val text = """
+            序章
+            正文
+            楔子
+            正文
+            引子
+            正文
+            前言
+            正文
+            序言
+            正文
+            序幕
+            正文
+            终章
+            正文
+            后记
+            正文
+            正文 尾声
+            正文
+        """.trimIndent()
+
+        val titles = parser.parse(text).candidates.map { it.title }
+
+        assertEquals(
+            listOf("序章", "楔子", "引子", "前言", "序言", "序幕", "终章", "后记", "尾声"),
+            titles,
+        )
+    }
+
+    @Test
+    fun rejectsProseContainingExtraChapterWords() {
+        val text = """
+            《那些年》可以作为番外系列了。
+            诸番外国使节来朝。
+            他说番外篇第一章:那些年已经写完了。
+            番外系列作品也值得期待
+            独立番外篇2：这是一段很长的正文内容，绝不应该被识别为章节标题，因为长度明显超过四十个字符。
+        """.trimIndent()
+
+        assertTrue(parser.parse(text).candidates.isEmpty())
+    }
 }

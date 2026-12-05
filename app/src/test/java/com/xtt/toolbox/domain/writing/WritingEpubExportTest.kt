@@ -100,6 +100,49 @@ class WritingEpubExportTest {
     }
 
     @Test
+    fun boundaryImageBetweenAdjacentChaptersIsExportedOnce() {
+        var document = WritingDocumentEditor.blank(book())
+        val firstId = document.document.chapters.single().chapterId
+        var first = WritingChapterEditor.load(document, firstId)!!
+        first = WritingChapterEditor.updateText(first, "第一章\n甲")
+        document = WritingChapterEditor.toDocument(document, first)
+        document = WritingDocumentEditor.addChapter(document, "第二章")
+        val secondId = document.document.chapters.maxByOrNull { it.order }!!.chapterId
+        var second = WritingChapterEditor.load(document, secondId)!!
+        second = WritingChapterEditor.updateText(second, "第二章\n乙")
+        document = WritingChapterEditor.toDocument(document, second)
+
+        val boundaryOffset = document.document.chapters.minByOrNull { it.order }!!.endOffset
+        val withBoundary = document.copy(
+            document = document.document.copy(
+                blocks = document.document.blocks + com.xtt.toolbox.domain.content.BookBlock(
+                    blockId = "epub-boundary-img",
+                    order = 99,
+                    type = com.xtt.toolbox.domain.content.BookBlockType.IMAGE,
+                    startOffset = boundaryOffset,
+                    endOffset = boundaryOffset,
+                    resourceId = "res-boundary",
+                ),
+                resources = listOf(
+                    com.xtt.toolbox.domain.content.BookResource(
+                        resourceId = "res-boundary",
+                        relativePath = "editor/images/boundary.png",
+                        mediaType = "image/png",
+                        sizeBytes = 4,
+                        sha256 = "boundary",
+                        kind = com.xtt.toolbox.domain.content.BookResourceKind.IMAGE,
+                    ),
+                ),
+            ),
+        )
+        val entries = unzip(WritingEpubExport.build(withBoundary, mapOf("res-boundary" to byteArrayOf(1, 2, 3, 4))))
+        val ch1 = entries["OEBPS/chapter-1.xhtml"]!!.toString(Charsets.UTF_8)
+        val ch2 = entries["OEBPS/chapter-2.xhtml"]!!.toString(Charsets.UTF_8)
+        val totalImgTags = Regex("<img\\b").findAll(ch1 + ch2).count()
+        assertEquals(1, totalImgTags)
+    }
+
+    @Test
     fun generatedEpubCanBeOpenedByProjectEpubParser() {
         val document = WritingDocumentFactory.plainText(book(), "可重新打开的正文", "")
         val file = java.io.File.createTempFile("generated-writing-", ".epub")

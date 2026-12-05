@@ -129,7 +129,13 @@ class SqliteBookRepository(
             )
             _books.update { current ->
                 val index = current.indexOfFirst { it.bookId == book.bookId }
-                if (index < 0) current else current.toMutableList().also { it[index] = book }
+                if (index < 0) {
+                    current
+                } else {
+                    current.toMutableList().also {
+                        it[index] = mergePreservingIndependentMetadata(it[index], book)
+                    }
+                }
             }
             Result.success(Unit)
         } catch (error: Throwable) {
@@ -153,7 +159,13 @@ class SqliteBookRepository(
             if (committed) {
                 _books.update { current ->
                     val index = current.indexOfFirst { it.bookId == book.bookId }
-                    if (index < 0) current else current.toMutableList().also { it[index] = book }
+                    if (index < 0) {
+                        current
+                    } else {
+                        current.toMutableList().also {
+                            it[index] = mergePreservingIndependentMetadata(it[index], book)
+                        }
+                    }
                 }
             }
             Result.success(committed)
@@ -258,4 +270,13 @@ class SqliteBookRepository(
         }
         Result.success(Unit)
     }
+
+    private fun mergePreservingIndependentMetadata(existing: Book, updated: Book): Book =
+        updated.copy(
+            groupId = existing.groupId,
+            isHidden = existing.isHidden,
+            readingPosition = existing.readingPosition,
+            createdAt = existing.createdAt,
+            lastOpenedAt = existing.lastOpenedAt,
+        )
 }

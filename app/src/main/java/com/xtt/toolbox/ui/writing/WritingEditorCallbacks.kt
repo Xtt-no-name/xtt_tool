@@ -43,4 +43,10 @@ data class WritingEditorCallbacks(
     val onReplaceCurrent: () -> Unit,
     val onReplaceAll: () -> Unit,
     val onClearFind: () -> Unit,
+    /**
+     * 带图片分片偏置的文本变更回调。第五个参数 shiftAnchorAtBoundary 表示编辑
+     * 发生在图片上方分片，图片锚点位于插入位置时需要同步后移。默认 null 时
+     * 回退到 onTextChange，保证既有调用方无需改动即可编译。
+     */
+    val onTextChangeWithBias: ((String, Int, Int, Boolean, Boolean) -> Unit)? = null,
 )

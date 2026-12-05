@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.domain.writing.WritingDailyStat
 import com.xtt.toolbox.domain.writing.WritingHeatmapCell
 import com.xtt.toolbox.domain.writing.WritingHeatmapModel
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -200,6 +202,13 @@ private fun HeatmapLegendBox(level: Int) {
 
 @Composable
 private fun cellColor(cell: WritingHeatmapCell): Color {
+    val design = MaterialTheme.xttDesign
+    if (design.isModern) {
+        if (!cell.recorded) return modernEmptyColor(design.isDark)
+        if (cell.netWords < 0) return MaterialTheme.colorScheme.errorContainer
+        if (cell.netWords == 0) return MaterialTheme.colorScheme.surfaceVariant
+        return modernLevelColor(WritingHeatmapModel.level(cell), design.isDark)
+    }
     if (!cell.recorded) return Color.Transparent
     if (cell.netWords < 0) return MaterialTheme.colorScheme.errorContainer
     if (cell.netWords == 0) return MaterialTheme.colorScheme.surfaceVariant
@@ -208,6 +217,8 @@ private fun cellColor(cell: WritingHeatmapCell): Color {
 
 @Composable
 private fun levelColor(level: Int): Color {
+    val design = MaterialTheme.xttDesign
+    if (design.isModern) return modernLevelColor(level, design.isDark)
     val primary = MaterialTheme.colorScheme.primary
     return when (level) {
         1 -> primary.copy(alpha = 0.22f)
@@ -216,3 +227,25 @@ private fun levelColor(level: Int): Color {
         else -> primary
     }
 }
+
+/** 现代风格冷调黑白灰阶：浅色由冷银灰递进至碳黑，深色由深炭灰递进至冷白。 */
+private fun modernLevelColor(level: Int, isDark: Boolean): Color {
+    if (isDark) {
+        return when (level) {
+            1 -> Color(0xFF2B303C)
+            2 -> Color(0xFF565E70)
+            3 -> Color(0xFFA2AAB8)
+            else -> Color(0xFFF5F7FA)
+        }
+    }
+    return when (level) {
+        1 -> Color(0xFFD7DCE4)
+        2 -> Color(0xFFA5AEBC)
+        3 -> Color(0xFF555D6B)
+        else -> Color(0xFF101216)
+    }
+}
+
+/** 现代风格无记录底色，浅色为冷银灰，深色为深炭黑。 */
+private fun modernEmptyColor(isDark: Boolean): Color =
+    if (isDark) Color(0xFF181B22) else Color(0xFFEEF0F4)

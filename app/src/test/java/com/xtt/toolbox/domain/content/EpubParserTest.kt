@@ -276,6 +276,25 @@ class EpubParserTest {
         }
     }
 
+    @Test
+    fun concurrentParseCallsDoNotShareByteBudget() {
+        val file = createEpub(baseEntries("<p>并发测试</p>", includeNav = true))
+        try {
+            val sharedParser = EpubParser()
+            val results = (1..8).map {
+                java.util.concurrent.CompletableFuture.supplyAsync {
+                    sharedParser.parse(file, "concurrent-$it.epub")
+                }
+            }.map { it.join() }
+            results.forEach { parsed ->
+                assertEquals(2, parsed.chapters.size)
+                assertTrue(parsed.text.contains("并发测试"))
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
     private fun baseEntries(
         chapterOneExtra: String,
         includeNav: Boolean,

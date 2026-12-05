@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.R
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 
 /**
  * 全应用统一的操作菜单外观。功能、选项和触发方式仍由调用方决定。
@@ -39,17 +41,20 @@ fun AppActionMenu(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (design.isModern) 16.dp else 14.dp),
         containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
-        shadowElevation = 8.dp,
+        tonalElevation = if (design.isModern) 0.dp else 2.dp,
+        shadowElevation = if (design.isModern) 10.dp else 8.dp,
         border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+            if (design.isModern) 0.75.dp else 1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(
+                alpha = if (design.isModern) 0.85f else 0.55f,
+            ),
         ),
         content = content,
     )
@@ -102,6 +107,7 @@ fun AppConfirmDialog(
     dismissLabel: String,
     destructive: Boolean = false,
 ) {
+    val design = MaterialTheme.xttDesign
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -134,7 +140,7 @@ fun AppConfirmDialog(
                 Text(dismissLabel)
             }
         },
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (design.isModern) 22.dp else 20.dp),
         containerColor = MaterialTheme.colorScheme.surface,
     )
 }
@@ -144,6 +150,7 @@ fun AppSnackbarHost(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val design = MaterialTheme.xttDesign
     SnackbarHost(hostState = hostState, modifier = modifier) { data ->
         val interactionSource = remember { MutableInteractionSource() }
         val dismissLabel = stringResource(R.string.snackbar_dismiss)
@@ -160,7 +167,7 @@ fun AppSnackbarHost(
                         data.dismiss()
                     }
                 },
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(if (design.isModern) 14.dp else 12.dp),
             containerColor = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             dismissActionContentColor = MaterialTheme.colorScheme.inversePrimary,

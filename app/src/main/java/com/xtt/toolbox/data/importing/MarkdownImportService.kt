@@ -28,6 +28,7 @@ import com.xtt.toolbox.domain.importing.TxtImportException
 import com.xtt.toolbox.domain.importing.TxtImportPreview
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -67,6 +68,8 @@ class MarkdownImportService(
         }
         val parsed = try {
             parser.parse(decoded.text, document.displayName)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
             throw TxtImportException(error.message ?: "Markdown 解析失败", cause = error)
         }
@@ -122,6 +125,8 @@ class MarkdownImportService(
         val bookId = UUID.randomUUID().toString()
         val imageResult = try {
             resolveImages(parsed.images, preview.resourceDirectoryUri)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: Throwable) {
             return@withContext Result.failure(
                 TxtImportException("Markdown 图片处理失败，未创建书籍", cause = error),
@@ -129,6 +134,9 @@ class MarkdownImportService(
         }
         val saved = try {
             contentStore.saveDocument(bookId, parsed.text, imageResult.extracted)
+        } catch (error: CancellationException) {
+            runCatching { contentStore.deleteBook(bookId) }
+            throw error
         } catch (error: Throwable) {
             return@withContext Result.failure(
                 TxtImportException("Markdown 正文或图片保存失败，未创建书籍", cause = error),
@@ -196,10 +204,15 @@ class MarkdownImportService(
             lastOpenedAt = null,
         )
 
+        var persisted = false
         val result = try {
-            repository.insertDocument(book, document)
+            withContext(NonCancellable) {
+                repository.insertDocument(book, document).also {
+                    if (it.isSuccess) persisted = true
+                }
+            }
         } catch (error: CancellationException) {
-            runCatching { contentStore.deleteBook(bookId) }
+            if (!persisted) runCatching { contentStore.deleteBook(bookId) }
             throw error
         } catch (error: Throwable) {
             Result.failure(error)

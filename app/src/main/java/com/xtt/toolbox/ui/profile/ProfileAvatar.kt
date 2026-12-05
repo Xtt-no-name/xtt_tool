@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.data.profile.AvatarImageState
 import com.xtt.toolbox.ui.components.DefaultAvatar
@@ -24,10 +25,11 @@ import com.xtt.toolbox.ui.components.DefaultAvatar
 fun ProfileAvatar(
     avatarState: AvatarImageState,
     onClick: () -> Unit,
+    size: Dp = 88.dp,
 ) {
     Box(
         modifier = Modifier
-            .size(88.dp)
+            .size(size)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .semantics { contentDescription = "选择头像" },
@@ -47,7 +49,7 @@ fun ProfileAvatar(
             )
             AvatarImageState.None,
             AvatarImageState.Failed,
-            -> DefaultAvatar()
+            -> DefaultAvatar(size = size)
         }
     }
 }

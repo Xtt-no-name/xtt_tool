@@ -28,10 +28,10 @@ class EpubParseException(
  * 由导入服务写入书籍专属目录。
  */
 class EpubParser {
-    private var readBytes = 0L
+    private class ReadBudget(var readBytes: Long = 0L)
 
     fun parse(file: File, sourceName: String): ParsedEpub {
-        readBytes = 0L
+        val budget = ReadBudget()
         if (!file.isFile) throw EpubParseException("EPUB 文件不存在或不可读取")
         if (file.length() > MAX_ARCHIVE_BYTES) {
             throw EpubParseException("EPUB 文件过大，最大支持 ${MAX_ARCHIVE_BYTES / 1024 / 1024} MiB")
@@ -39,7 +39,7 @@ class EpubParser {
         ZipFile(file).use { zip ->
             validateEntries(zip)
             val containerPath = "META-INF/container.xml"
-            val container = readXml(zip, containerPath, "META-INF/container.xml")
+            val container = readXml(zip, containerPath, "META-INF/container.xml", budget)
             val rootfile = container.documentElement
                 .descendants()
                 .firstOrNull { it.localNameOrTag() == "rootfile" }
@@ -51,7 +51,7 @@ class EpubParser {
             if (zip.getEntry(opfPath) == null) {
                 throw EpubParseException("EPUB package 文件不存在")
             }
-            val opf = readXml(zip, opfPath, "OPF")
+            val opf = readXml(zip, opfPath, "OPF", budget)
             val opfDir = opfPath.substringBeforeLast('/', "")
             val packageElement = opf.documentElement
             val manifest = readManifest(packageElement, opfDir)
@@ -63,7 +63,7 @@ class EpubParser {
                 ?: sourceName.removeSuffixIgnoreCase(".epub").trim().ifBlank { "未命名 EPUB" }
             val author = metadata.author?.trim()?.takeIf { it.isNotEmpty() }
             val language = metadata.language?.trim()?.takeIf { it.isNotEmpty() }
-            val navEntries = readNavigation(zip, manifest, opfDir)
+            val navEntries = readNavigation(zip, manifest, opfDir, budget)
             val warnings = mutableListOf<String>()
             val resourcesByPath = mutableMapOf<String, ExtractedResource>()
             val resourcesById = mutableMapOf<String, ExtractedResource>()
@@ -80,7 +80,7 @@ class EpubParser {
                     return null
                 }
                 val bytes = try {
-                    readEntry(zip, path, MAX_RESOURCE_BYTES)
+                    readEntry(zip, path, MAX_RESOURCE_BYTES, budget)
                 } catch (error: Throwable) {
                     warnings += "图片读取失败：$path"
                     return null
@@ -174,7 +174,7 @@ class EpubParser {
                 val navTitle = navEntries.firstOrNull { it.path == spineItem.path }?.title
                 var firstHeading: String? = null
                 val xhtml = try {
-                    readXml(zip, spineItem.path, spineItem.path)
+                    readXml(zip, spineItem.path, spineItem.path, budget)
                 } catch (error: Throwable) {
                     warnings += "章节读取失败：${spineItem.path}"
                     null
@@ -600,12 +600,13 @@ class EpubParser {
         zip: ZipFile,
         manifest: Map<String, ManifestItem>,
         opfDir: String,
+        budget: ReadBudget,
     ): List<NavEntry> {
         val navItem = manifest.values.firstOrNull {
             it.properties.split(' ', '\t').any { part -> part.equals("nav", true) }
         }
         if (navItem != null) {
-            val doc = runCatching { readXml(zip, navItem.path, "EPUB3 导航") }.getOrNull()
+            val doc = runCatching { readXml(zip, navItem.path, "EPUB3 导航", budget) }.getOrNull()
             if (doc != null) {
                 val nav = doc.documentElement.descendants().firstOrNull {
                     it.localNameOrTag() == "nav" &&
@@ -641,7 +642,7 @@ class EpubParser {
         val ncx = manifest.values.firstOrNull {
             it.mediaType.equals("application/x-dtbncx+xml", true)
         } ?: return emptyList()
-        val doc = runCatching { readXml(zip, ncx.path, "EPUB2 NCX") }.getOrNull() ?: return emptyList()
+        val doc = runCatching { readXml(zip, ncx.path, "EPUB2 NCX", budget) }.getOrNull() ?: return emptyList()
         val navMap = doc.documentElement.descendants()
             .firstOrNull { it.localNameOrTag() == "navMap" } ?: return emptyList()
         val result = mutableListOf<NavEntry>()
@@ -672,11 +673,16 @@ class EpubParser {
         return result
     }
 
-    private fun readXml(zip: ZipFile, path: String, label: String): Document {
+    private fun readXml(
+        zip: ZipFile,
+        path: String,
+        label: String,
+        budget: ReadBudget,
+    ): Document {
         val entry = zip.getEntry(path)
             ?: throw EpubParseException("缺少 $label：$path")
         if (entry.size > MAX_XML_BYTES) throw EpubParseException("$label 过大")
-        val bytes = readEntry(zip, path, MAX_XML_BYTES)
+        val bytes = readEntry(zip, path, MAX_XML_BYTES, budget)
         return try {
             val factory = DocumentBuilderFactory.newInstance().apply {
                 isNamespaceAware = true
@@ -736,7 +742,12 @@ class EpubParser {
         }
     }
 
-    private fun readEntry(zip: ZipFile, path: String, limit: Long): ByteArray {
+    private fun readEntry(
+        zip: ZipFile,
+        path: String,
+        limit: Long,
+        budget: ReadBudget,
+    ): ByteArray {
         val entry = zip.getEntry(path) ?: throw IOException("条目不存在")
         if (entry.size > limit) throw IOException("条目过大")
         return zip.getInputStream(entry).use { input ->
@@ -747,8 +758,8 @@ class EpubParser {
                 val read = input.read(buffer)
                 if (read < 0) break
                 total += read
-                readBytes += read
-                if (total > limit || readBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
+                budget.readBytes += read
+                if (total > limit || budget.readBytes > MAX_TOTAL_UNCOMPRESSED_BYTES) {
                     throw IOException("条目超过解压限制")
                 }
                 output.write(buffer, 0, read)

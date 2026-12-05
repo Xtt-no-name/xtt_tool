@@ -1,11 +1,15 @@
 package com.xtt.toolbox.ui.writing
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,10 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -59,6 +66,8 @@ import com.xtt.toolbox.ui.components.FileIcon
 import com.xtt.toolbox.ui.components.PenIcon
 import com.xtt.toolbox.ui.components.PlusIcon
 import com.xtt.toolbox.ui.reading.BookCover
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,6 +81,7 @@ fun WritingDetailTopBar(
 ) {
     var exportMenuExpanded by remember { mutableStateOf(false) }
     val backDescription = stringResource(R.string.back)
+    val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.background,
@@ -128,9 +138,11 @@ fun WritingDetailTopBar(
                     }
                 }
             }
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-            )
+            if (design.showTopBarDivider) {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                )
+            }
         }
     }
 }
@@ -173,6 +185,7 @@ fun WritingDetailScreen(
     val inputDialogVisible = showCreateChapter || showCreateVolume ||
         renameChapter != null || renameVolume != null ||
         deleteChapter != null || deleteVolume != null || moveChapter != null
+    val design = MaterialTheme.xttDesign
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
@@ -187,10 +200,12 @@ fun WritingDetailScreen(
                     totalCount = totalCount,
                     onPickCover = onPickCover,
                 )
-                HorizontalDivider(
-                    Modifier.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                )
+                if (!design.isModern) {
+                    HorizontalDivider(
+                        Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                }
             }
             item(key = "directory_header") {
                 Text("目录", style = MaterialTheme.typography.titleMedium)
@@ -271,8 +286,25 @@ fun WritingDetailScreen(
                 FloatingActionButton(
                     onClick = { showAddMenu = true },
                     modifier = Modifier.semantics { contentDescription = "添加章节或分卷" },
+                    shape = if (design.isModern) {
+                        RoundedCornerShape(16.dp)
+                    } else {
+                        FloatingActionButtonDefaults.shape
+                    },
+                    containerColor = if (design.isModern) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.primaryContainer
+                    },
                 ) {
-                    PlusIcon(Modifier.size(24.dp), MaterialTheme.colorScheme.onPrimaryContainer)
+                    PlusIcon(
+                        modifier = Modifier.size(24.dp),
+                        tint = if (design.isModern) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        },
+                    )
                 }
                 AppActionMenu(
                     expanded = showAddMenu,
@@ -382,9 +414,49 @@ private fun WritingInfoHeader(
     totalCount: Int,
     onPickCover: () -> Unit,
 ) {
+    val design = MaterialTheme.xttDesign
+    if (design.isModern) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(design.cardCornerRadius),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = design.cardElevation,
+            border = BorderStroke(
+                design.cardBorderWidth,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
+            ),
+        ) {
+            WritingInfoHeaderContent(
+                detail = detail,
+                coverPath = coverPath,
+                totalCount = totalCount,
+                onPickCover = onPickCover,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    } else {
+        WritingInfoHeaderContent(
+            detail = detail,
+            coverPath = coverPath,
+            totalCount = totalCount,
+            onPickCover = onPickCover,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+    }
+}
+
+@Composable
+private fun WritingInfoHeaderContent(
+    detail: WritingDetail,
+    coverPath: String?,
+    totalCount: Int,
+    onPickCover: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val textStyle = MaterialTheme.typography.bodyLarge
+    val design = MaterialTheme.xttDesign
     val coverDescription = stringResource(R.string.writing_change_cover)
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Row(modifier.fillMaxWidth()) {
         Box {
             BookCover(
                 coverPath = coverPath,
@@ -408,8 +480,12 @@ private fun WritingInfoHeader(
         Column(Modifier.weight(1f)) {
             Text(
                 text = detail.book.title,
-                style = textStyle,
-                fontWeight = FontWeight.SemiBold,
+                style = if (design.isModern) {
+                    MaterialTheme.typography.titleLarge
+                } else {
+                    textStyle
+                },
+                fontWeight = if (design.isModern) FontWeight.Bold else FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -420,17 +496,40 @@ private fun WritingInfoHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "${detail.document.document.chapters.size} 章",
-                style = textStyle,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "总字数 $totalCount",
-                style = textStyle,
-            )
+            if (design.isModern) {
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WritingMetricPill(text = "$totalCount 字")
+                    WritingMetricPill(text = "${detail.document.document.chapters.size} 章")
+                }
+            } else {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${detail.document.document.chapters.size} 章",
+                    style = textStyle,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "总字数 $totalCount",
+                    style = textStyle,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun WritingMetricPill(text: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Text(
+            text = text,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
@@ -444,29 +543,54 @@ private fun VolumeHeader(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember(volume.volumeId) { mutableStateOf(false) }
+    val design = MaterialTheme.xttDesign
     Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onToggle,
-                    onLongClick = { menuExpanded = true },
-                )
-                .padding(top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = volume.title,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            ChevronRightIcon(
+        if (design.isModern) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = onToggle,
+                            onLongClick = { menuExpanded = true },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    VolumeHeaderContent(volume = volume, collapsed = collapsed)
+                }
+            }
+        } else {
+            Row(
                 modifier = Modifier
-                    .size(18.dp)
-                    .rotate(if (collapsed) 0f else 90f),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = onToggle,
+                        onLongClick = { menuExpanded = true },
+                    )
+                    .padding(top = 8.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                VolumeHeaderContent(volume = volume, collapsed = collapsed)
+            }
         }
         AppActionMenu(
             expanded = menuExpanded,
@@ -492,6 +616,24 @@ private fun VolumeHeader(
     }
 }
 
+@Composable
+private fun RowScope.VolumeHeaderContent(
+    volume: BookVolume,
+    collapsed: Boolean,
+) {
+    Text(
+        text = volume.title,
+        modifier = Modifier.weight(1f),
+        style = MaterialTheme.typography.titleSmall,
+    )
+    ChevronRightIcon(
+        modifier = Modifier
+            .size(18.dp)
+            .rotate(if (collapsed) 0f else 90f),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChapterRow(
@@ -505,32 +647,46 @@ private fun ChapterRow(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember(chapter.chapterId) { mutableStateOf(false) }
+    val design = MaterialTheme.xttDesign
     Box {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    role = Role.Button,
-                    onClick = onClick,
-                    onLongClick = { menuExpanded = true },
-                )
-                .padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BookIcon(Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = chapter.title.ifBlank { "未命名章节" },
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = "$wordCount 字",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (design.isModern) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            role = Role.Button,
+                            onClick = onClick,
+                            onLongClick = { menuExpanded = true },
+                        )
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ChapterRowContent(chapter = chapter, wordCount = wordCount)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = onClick,
+                        onLongClick = { menuExpanded = true },
+                    )
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChapterRowContent(chapter = chapter, wordCount = wordCount)
+            }
         }
         AppActionMenu(
             expanded = menuExpanded,
@@ -548,6 +704,27 @@ private fun ChapterRow(
             )
         }
     }
+}
+
+@Composable
+private fun RowScope.ChapterRowContent(
+    chapter: Chapter,
+    wordCount: Int,
+) {
+    BookIcon(Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
+    Spacer(Modifier.width(8.dp))
+    Text(
+        text = chapter.title.ifBlank { "未命名章节" },
+        modifier = Modifier.weight(1f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        text = "$wordCount 字",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

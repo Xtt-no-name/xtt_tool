@@ -95,7 +95,7 @@ fun ImageChapterEditorBody(
     selectedImageId: String?,
     onSelectImage: (String) -> Unit,
     onClearImageSelection: () -> Unit,
-    onTextChange: (String, Int, Int, Boolean) -> Unit,
+    onTextChange: (String, Int, Int, Boolean, Boolean) -> Unit,
     onDeleteImage: (String) -> Unit,
     onConsumeInsertedImageFocus: () -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
@@ -106,7 +106,16 @@ fun ImageChapterEditorBody(
     val nodes = remember(draft.text, draft.images, bodyStart) {
         buildNodes(draft, bodyStart)
     }
-    val focusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val focusRequesters = remember(draft.chapterId) { mutableMapOf<String, FocusRequester>() }
+    // 记录当前持有焦点的文本分片，作为全局光标归属的唯一优先依据。
+    var focusedNodeKey by remember(draft.chapterId) { mutableStateOf<String?>(null) }
+    val activeNodeKey = remember(nodes, focusedNodeKey, selectionStart) {
+        resolveActiveNodeKey(
+            nodes = nodes.filterIsInstance<EditorNode.Text>(),
+            offset = selectionStart,
+            focusedKey = focusedNodeKey,
+        )
+    }
     val focusManager = LocalFocusManager.current
     var pendingFocusOffset by remember { mutableStateOf<Int?>(null) }
     var initialFocusDone by remember(draft.chapterId) { mutableStateOf(false) }
@@ -120,11 +129,19 @@ fun ImageChapterEditorBody(
         target?.let { requester(it.key).requestFocus() }
     }
 
-    LaunchedEffect(draft.chapterId, nodes) {
+    LaunchedEffect(draft.chapterId, nodes.isNotEmpty()) {
         if (!initialFocusDone && nodes.isNotEmpty()) {
+            if (lastInsertedImageId != null) {
+                // 首次插入图片时由 lastInsertedImageId 的 effect 统一聚焦，
+                // 此处只标记初始化完成，避免两个 effect 争抢焦点。
+                initialFocusDone = true
+                return@LaunchedEffect
+            }
             withFrameNanos { }
-            focusManager.clearFocus(force = true)
-            focusTextAt(selectionStart)
+            runCatching {
+                focusManager.clearFocus(force = true)
+                focusTextAt(selectionStart)
+            }
             initialFocusDone = true
         }
     }
@@ -134,13 +151,17 @@ fun ImageChapterEditorBody(
         val imageIndex = nodes.indexOfFirst { it is EditorNode.ImageNode && it.image.blockId == insertedId }
         if (imageIndex < 0) return@LaunchedEffect
         val followingText = nodes.drop(imageIndex + 1).filterIsInstance<EditorNode.Text>().firstOrNull()
-        if (followingText != null) requester(followingText.key).requestFocus()
+        if (followingText != null) {
+            // 等待新节点完成 attach，且忽略 FocusRequester 尚未初始化的瞬态异常。
+            withFrameNanos { }
+            runCatching { requester(followingText.key).requestFocus() }
+        }
         onConsumeInsertedImageFocus()
     }
 
     LaunchedEffect(pendingFocusOffset, nodes) {
         val offset = pendingFocusOffset ?: return@LaunchedEffect
-        focusTextAt(offset)
+        runCatching { focusTextAt(offset) }
         pendingFocusOffset = null
     }
 
@@ -161,7 +182,11 @@ fun ImageChapterEditorBody(
                         append(node.text)
                         if (hasTrailingBoundary) append(BOUNDARY_SENTINEL)
                     }
+                    // 全局选区只映射给唯一的活动分片；非活动分片停在自身起点，
+                    // 避免多个 BasicTextField 争抢同一光标并触发错误滚动。
+                    val isActiveNode = node.key == activeNodeKey
                     val displaySelectionStart = if (
+                        isActiveNode &&
                         selectionStart in node.start..(node.start + node.text.length)
                     ) {
                         (if (hasLeadingBoundary) 1 else 0) + selectionStart - node.start
@@ -169,6 +194,7 @@ fun ImageChapterEditorBody(
                         if (hasLeadingBoundary) 1 else 0
                     }
                     val displaySelectionEnd = if (
+                        isActiveNode &&
                         selectionEnd in node.start..(node.start + node.text.length)
                     ) {
                         (if (hasLeadingBoundary) 1 else 0) + selectionEnd - node.start
@@ -195,12 +221,17 @@ fun ImageChapterEditorBody(
                     val cursorMarginPx = with(LocalDensity.current) { 24.dp.toPx() }
                     LaunchedEffect(
                         node.key,
+                        activeNodeKey,
                         displaySelectionStart,
                         displaySelectionEnd,
                         segmentLayout,
                         segmentTop,
                         viewportHeight,
                     ) {
+                        // 只有光标真正所在的分片才允许自动滚动。键盘弹出引起
+                        // viewportHeight 变化时，非活动分片必须立即退出，否则会把
+                        // 视口拖到该分片相邻的图片位置。
+                        if (node.key != activeNodeKey) return@LaunchedEffect
                         if (viewportHeight <= 0) return@LaunchedEffect
                         val layout = segmentLayout ?: return@LaunchedEffect
                         val measuredTop = segmentTop ?: return@LaunchedEffect
@@ -246,6 +277,7 @@ fun ImageChapterEditorBody(
                     BasicTextField(
                         value = value,
                         onValueChange = { updated ->
+                            focusedNodeKey = node.key
                             if (hasLeadingBoundary &&
                                 !updated.text.startsWith(BOUNDARY_SENTINEL) &&
                                 updated.selection.start == 0
@@ -278,6 +310,8 @@ fun ImageChapterEditorBody(
                                 node.start + localStart,
                                 node.start + localEnd,
                                 updated.composition != null,
+                                // 分片位于图片上方时，锚点处的插入需要同步后移。
+                                node.afterImageId != null,
                             )
                         },
                         onTextLayout = { segmentLayout = it },
@@ -287,7 +321,10 @@ fun ImageChapterEditorBody(
                             .onGloballyPositioned { segmentTop = it.positionInParent().y }
                             .focusRequester(requester(node.key))
                             .onFocusChanged { focus ->
-                                if (focus.isFocused) onClearImageSelection()
+                                if (focus.isFocused) {
+                                    focusedNodeKey = node.key
+                                    onClearImageSelection()
+                                }
                             }
                             .onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
@@ -401,13 +438,18 @@ private fun WritingBlockImage(
             .padding(2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
+        val bmp = bitmap
+        val canDraw = bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0
+        val imageBitmap = remember(bmp) {
+            bmp?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.asImageBitmap()
+        }
+        if (canDraw && bmp != null && imageBitmap != null) {
             Image(
-                bitmap = bitmap!!.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = image.alt ?: "正文图片",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(bitmap!!.width.toFloat() / bitmap!!.height),
+                    .aspectRatio(bmp.width.toFloat() / bmp.height),
                 contentScale = ContentScale.FillWidth,
             )
         } else {
@@ -427,7 +469,7 @@ private fun buildNodes(draft: WritingChapterDraft, bodyStart: Int): List<EditorN
     if (bodyImages.isEmpty()) {
         return listOf(
             EditorNode.Text(
-                key = "text-$startOffset",
+                key = "text-body",
                 start = startOffset,
                 text = draft.text.substring(startOffset),
                 beforeImageId = null,
@@ -441,7 +483,9 @@ private fun buildNodes(draft: WritingChapterDraft, bodyStart: Int): List<EditorN
     bodyImages.forEach { image ->
         val start = image.anchor.coerceIn(cursor, draft.text.length)
         nodes += EditorNode.Text(
-            key = "text-$cursor-${lastImageId ?: "start"}",
+            // 分片 key 必须只依赖图片的稳定身份。若拼入字符偏移 cursor，
+            // 图片上方换行/删行会改变偏移并销毁重建 BasicTextField，导致丢焦点。
+            key = "text-before-${image.blockId}",
             start = cursor,
             text = draft.text.substring(cursor, start),
             beforeImageId = lastImageId,
@@ -452,13 +496,35 @@ private fun buildNodes(draft: WritingChapterDraft, bodyStart: Int): List<EditorN
         lastImageId = image.blockId
     }
     nodes += EditorNode.Text(
-        key = "text-$cursor-${lastImageId ?: "start"}",
+        key = "text-after-${lastImageId ?: "start"}",
         start = cursor,
         text = draft.text.substring(cursor),
         beforeImageId = lastImageId,
         afterImageId = null,
     )
     return nodes
+}
+
+/**
+ * 解析全局光标唯一归属的文本分片。优先使用当前持有焦点的分片；当焦点分片不再
+ * 包含该偏移时，退回到包含偏移的分片。图片锚点处会同时命中上下两个分片，
+ * 此时优先选择把偏移视为内部位置的分片，其次选择靠前的分片。
+ */
+private fun resolveActiveNodeKey(
+    nodes: List<EditorNode.Text>,
+    offset: Int,
+    focusedKey: String?,
+): String? {
+    val focused = focusedKey?.let { key -> nodes.firstOrNull { it.key == key } }
+    if (focused != null && offset in focused.start..(focused.start + focused.text.length)) {
+        return focused.key
+    }
+    val matches = nodes.filter { offset in it.start..(it.start + it.text.length) }
+    if (matches.isEmpty()) return null
+    val interior = matches.firstOrNull { node ->
+        node.start < offset && offset < node.start + node.text.length
+    }
+    return (interior ?: matches.first()).key
 }
 
 private class SegmentVisualTransformation(

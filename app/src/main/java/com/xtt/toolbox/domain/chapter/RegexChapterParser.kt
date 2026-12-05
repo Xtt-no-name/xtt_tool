@@ -125,17 +125,15 @@ class RegexChapterParser : ChapterParser {
         val leading = raw.length - trimmed.length
         val remark = detectSpecial(trimmed)
         if (remark != null) {
-            val prefix = prefixOf(trimmed, remark.tokenStart)
-            if (!prefix.allowed) return null
             return Heading(
                 lineIndex = lineIndex,
                 lineStart = line.start,
                 headingOffset = line.start + leading + remark.tokenStart,
-                title = cleanTitle(trimmed.substring(remark.tokenStart)),
+                title = cleanSpecialTitle(trimmed.substring(remark.tokenStart)),
                 kind = HeadingKind.SPECIAL,
                 number = null,
                 confidence = 0.78f,
-                prefix = prefix.value,
+                prefix = remark.prefix,
                 truncatedTitle = false,
                 indented = leading > 0,
             )
@@ -250,17 +248,79 @@ class RegexChapterParser : ChapterParser {
         return null
     }
 
+    /**
+     * 识别序章、尾声、番外篇、外传、完本感言等特殊标题。
+     *
+     * 采用两段判定：先锚定行首的核心标签，再校验标签后的剩余文本。
+     * 只允许无前缀、已知卷前缀或有限修饰前缀，避免把“诸番外国使节”这类
+     * 正文句子当成标题；番外篇第一章等带编号的标题必须在主干编号检测之前
+     * 命中，否则会被前缀规则拒绝并干扰正文编号诊断。
+     */
     private fun detectSpecial(line: String): Match? {
-        val match = SPECIAL_TOKEN.find(line) ?: return null
-        val prefix = prefixOf(line, match.range.first)
-        if (!prefix.allowed) return null
+        if (!isPlausibleSpecialHeading(line)) return null
+        val decorated = stripSpecialDecoration(line)
+        val match = SPECIAL_HEADING.find(decorated.text) ?: return null
+        val rest = decorated.text.substring(match.range.last + 1)
+        if (!SPECIAL_SUFFIX.containsMatchIn(rest)) return null
+        val rawPrefix = match.groupValues[1].trim()
+        val stripVolumePrefix = rawPrefix.isNotEmpty() &&
+            KNOWN_PREFIX_PATTERN.containsMatchIn(rawPrefix)
+        val coreStart = if (stripVolumePrefix) {
+            match.groups[2]?.range?.first ?: match.range.first
+        } else {
+            match.range.first
+        }
         return Match(
-            tokenStart = match.range.first,
-            tokenEnd = match.range.last + 1,
+            tokenStart = decorated.offset + coreStart,
+            tokenEnd = decorated.offset + match.range.last + 1,
             number = null,
             kind = HeadingKind.SPECIAL,
-            prefix = prefix.value,
+            prefix = rawPrefix,
         )
+    }
+
+    /**
+     * 独立标题行的正文误判守卫：过长的叙述、句末标点、对话引号或
+     * 多个逗号都说明它更像正文，而不是目录中的特殊章节标题。
+     */
+    private fun isPlausibleSpecialHeading(line: String): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.length > MAX_SPECIAL_HEADING_LENGTH) return false
+        if (trimmed.any { it == '。' || it == '；' }) return false
+        val body = trimmed.trimEnd('？', '?', '！', '!')
+        if (body.any { it == '！' || it == '？' || it == '!' || it == '?' }) return false
+        if (trimmed.any { it == '“' || it == '”' || it == '「' || it == '」' }) return false
+        if (trimmed.count { it == ',' || it == '，' } > 1) return false
+        return true
+    }
+
+    private data class DecoratedLine(val text: String, val offset: Int)
+
+    /**
+     * 去除行首的配对括号装饰，例如“【番外篇】”或“【书名】番外篇”。
+     * 返回文本相对原始 trimStart 行的偏移，保证 headingOffset 仍指向原文。
+     */
+    private fun stripSpecialDecoration(line: String): DecoratedLine {
+        val trimmed = line.trim()
+        if (trimmed.length >= 2) {
+            DECORATION_PAIRS.forEach { (open, close) ->
+                if (trimmed.first() == open && trimmed.last() == close) {
+                    val inner = trimmed.substring(1, trimmed.length - 1).trim()
+                    if (inner.isNotEmpty()) {
+                        val innerStart = line.indexOf(inner)
+                        if (innerStart >= 0) return DecoratedLine(inner, innerStart)
+                    }
+                }
+            }
+        }
+        var text = line
+        var offset = 0
+        while (true) {
+            val match = LEADING_DECORATION.find(text) ?: break
+            offset += match.range.last + 1
+            text = text.substring(match.range.last + 1)
+        }
+        return DecoratedLine(text, offset)
     }
 
     /**
@@ -403,6 +463,11 @@ class RegexChapterParser : ChapterParser {
     }
 
     private fun sameChapter(left: Heading, right: Heading): Boolean {
+        // 番外/完本感言等特殊标题不参与主干编号合并；只有规范化标题完全相等
+        // 才视为重复，避免“番外”与“番外篇1”或“番外篇1”与“番外篇10”被前缀误合并。
+        if (left.kind == HeadingKind.SPECIAL && right.kind == HeadingKind.SPECIAL) {
+            return normalizeTitle(left.title) == normalizeTitle(right.title)
+        }
         if (left.kind != right.kind) return false
         if (left.number != null && right.number != null && left.number != right.number) return false
         if (normalizeTitle(left.title).isNotEmpty() &&
@@ -468,10 +533,14 @@ class RegexChapterParser : ChapterParser {
         return headings.filterIndexed { index, _ -> index !in removed }
     }
 
-    private fun sameTocCandidate(left: Heading, right: Heading): Boolean =
-        sameChapter(left, right) ||
+    private fun sameTocCandidate(left: Heading, right: Heading): Boolean {
+        if (left.kind == HeadingKind.SPECIAL && right.kind == HeadingKind.SPECIAL) {
+            return normalizeTitle(left.title) == normalizeTitle(right.title)
+        }
+        return sameChapter(left, right) ||
             (normalizeTitle(left.title).isNotEmpty() &&
                 normalizeTitle(left.title) == normalizeTitle(right.title))
+    }
 
     private fun addSequenceWarnings(
         headings: List<Heading>,
@@ -525,7 +594,7 @@ class RegexChapterParser : ChapterParser {
     }
 
     private fun looksLikeHeadingToken(line: String): Boolean =
-        NUMBERED_TOKEN.containsMatchIn(line) || SPECIAL_TOKEN.containsMatchIn(line)
+        NUMBERED_TOKEN.containsMatchIn(line) || SPECIAL_HEADING.containsMatchIn(line)
 
     private fun looksLikeAnnouncement(value: String): Boolean {
         val lower = value.lowercase()
@@ -591,6 +660,18 @@ class RegexChapterParser : ChapterParser {
     private fun cleanTitle(value: String): String =
         cleanLine(value).trim { it in SEPARATORS || it.isWhitespace() }
 
+    /** 去掉整行括号装饰后遗留的、没有配对开括号的尾括号。 */
+    private fun cleanSpecialTitle(value: String): String {
+        var title = cleanTitle(value)
+        while (title.isNotEmpty()) {
+            val expectedOpen = DECORATION_CLOSING[title.last()] ?: break
+            val close = title.last()
+            if (title.count { it == close } <= title.count { it == expectedOpen }) break
+            title = cleanTitle(title.dropLast(1))
+        }
+        return title
+    }
+
     private fun normalizeTitle(value: String): String =
         value.filterNot { it.isWhitespace() || it == '\uFEFF' || it in SEPARATORS }
 
@@ -604,8 +685,20 @@ class RegexChapterParser : ChapterParser {
     private companion object {
         const val MAX_TITLE_LENGTH = 300
         const val MIN_CONFIDENCE = 0.55f
+        const val MAX_SPECIAL_HEADING_LENGTH = 40
         val SEPARATORS = setOf(':', '：', '、', '.', '，', ',', '-', '—', '·', '•')
         val PREFIX_PUNCTUATION = setOf('【', '】', '[', ']', '《', '》', '"', '「', '」', '『', '』', '*', '-', '—')
+        val DECORATION_PAIRS = listOf(
+            '【' to '】',
+            '[' to ']',
+            '（' to '）',
+            '(' to ')',
+            '《' to '》',
+        )
+        val DECORATION_CLOSING = DECORATION_PAIRS.associate { (open, close) -> close to open }
+        val LEADING_DECORATION = Regex(
+            """^(?:【[^】]{0,40}】|\[[^\]]{0,40}\]|《[^》]{0,40}》|（[^）]{0,40}）|\([^)]{0,40}\))[\s\u3000]*""",
+        )
         val KNOWN_PREFIX_PATTERN = Regex(
             """^(正文卷?|VIP卷?|作品相关)(?=$|[\s\u3000:：])""",
             RegexOption.IGNORE_CASE,
@@ -626,8 +719,19 @@ class RegexChapterParser : ChapterParser {
         val VOLUME_TOKEN = Regex(
             """卷[\s\u3000]*([0-9零〇一二三四五六七八九十百千万两]+)""",
         )
-        val SPECIAL_TOKEN = Regex(
-            """(序章|楔子|引子|前言|序言|序幕|尾声|终章|后记|番外|特别篇)(?=$|[\s\u3000:：、.\-—])""",
+        /**
+         * 第一段：行首只允许无前缀、已知卷前缀或有限修饰前缀。
+         * 修饰前缀可能和核心标签重叠（如“完本感言”），正则回溯会优先保留完整核心标签。
+         */
+        val SPECIAL_HEADING = Regex(
+            """^((?:正文卷?|VIP卷?|作品相关|独立|全订福利|福利|独家|免费|作者|完本|特别|新增)[\s\u3000:：、.\-—·/]*)?(序章|楔子|引子|前言|序言|序幕|尾声|终章|后记|番外篇|番外|外传|特别篇|完本感言|附录)""",
+            RegexOption.IGNORE_CASE,
+        )
+        /**
+         * 第二段：标签后的剩余文本必须是独立行、分隔符开头、章节编号或纯序号。
+         */
+        val SPECIAL_SUFFIX = Regex(
+            """^(?:${'$'}|[\s\u3000:：、.\-—·/]|第[0-9零〇一二三四五六七八九十百]{1,4}[章节回集话篇]|[0-9零〇一二三四五六七八九十百]{1,3}(?=${'$'}|[\s\u3000:：、.\-—·\u4e00-\u9fa5]))""",
         )
         val UNNUMBERED_HEADING = Regex("""^(正文|VIP)[\s\u3000:：]+(.+)$""", RegexOption.IGNORE_CASE)
         val ENGLISH_TOKEN = Regex("""chapter[\s\u3000]+(\d+)""", RegexOption.IGNORE_CASE)
