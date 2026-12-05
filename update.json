@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "versionName": "1.0.6",
+  "versionCode": 7,
+  "apkFileName": "xtt-toolbox-1.0.6.apk",
+  "apkSha256": "9e91f2eac0cbcfaa2493d191de139c7483203e530a7081d6ad7c9575f627865f",
+  "apkSizeBytes": 8836760,
+  "releaseUrl": "https://github.com/Xtt-no-name/xtt_tool/releases/tag/v1.0.6",
+  "apkUrl": "https://github.com/Xtt-no-name/xtt_tool/releases/download/v1.0.6/xtt-toolbox-1.0.6.apk",
+  "releaseNotes": "1.0.6 正式版：支持书架分组与隐藏、隐藏状态栏及编辑器光标修复。",
+  "downloadMirrors": [
+    "https://ghfast.top/",
+    "https://gh-proxy.com/",
+    "https://ghproxy.net/"
+  ]
+}
