@@ -11,6 +11,7 @@ import com.xtt.toolbox.data.model.BookVolume
 import com.xtt.toolbox.data.model.Bookmark
 import com.xtt.toolbox.data.model.Chapter
 import com.xtt.toolbox.data.model.ChapterDetectionSource
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.data.model.Comment
 import com.xtt.toolbox.data.model.CommentType
 import com.xtt.toolbox.data.model.ReadingPosition
@@ -31,7 +32,8 @@ import java.io.File
  * 正文不写入数据库，只保存应用内部相对路径。数据库升级必须保留已有书籍；
  * 版本 2 新增书签/评论表，版本 3 新增 EPUB 章节/内容块/资源表和作者字段，
  * 版本 4 为内容块增加行内样式和块级排版字段，版本 5 增加可编辑副本来源字段。
- * 版本 6 增加分卷，版本 7 增加写作每日统计，版本 8 增加书架分组与作品隐藏状态。
+ * 版本 6 增加分卷，版本 7 增加写作每日统计，版本 8 增加书架分组与作品隐藏状态，
+ * 版本 9 为章节增加 section 列以区分正文目录与作品相关资料。
  */
 class BookDatabaseHelper(
     private val appContext: Context,
@@ -99,6 +101,15 @@ class BookDatabaseHelper(
                 "INTEGER NOT NULL DEFAULT 0",
             )
             createShelfGroupsSchema(db)
+        }
+        if (oldVersion < 9) {
+            // 章节分区（正文目录 / 作品相关）；旧章节默认归属正文目录。
+            addColumnIfMissing(
+                db,
+                TABLE_CHAPTERS,
+                COL_CH_SECTION,
+                "TEXT NOT NULL DEFAULT 'BODY'",
+            )
         }
     }
 
@@ -616,12 +627,6 @@ class BookDatabaseHelper(
         return result
     }
 
-    fun hasDocument(bookId: String): Boolean =
-        readableDatabase.rawQuery(
-            "SELECT 1 FROM $TABLE_BOOK_BLOCKS WHERE $COL_BLK_BOOK_ID = ? LIMIT 1",
-            arrayOf(bookId),
-        ).use { it.moveToFirst() }
-
     fun upsert(book: Book) {
         writableDatabase.insertWithOnConflict(
             TABLE_BOOKS,
@@ -744,7 +749,8 @@ class BookDatabaseHelper(
         put(COL_CH_END, endOffset)
         put(COL_CH_HEADING, headingOffset)
         put(COL_CH_LEVEL, level)
-        putNullable(COL_CH_VOLUME_ID, volumeId)
+        putNullable(COL_CH_VOLUME_ID, if (section == ChapterSection.RELATED) null else volumeId)
+        put(COL_CH_SECTION, section.name)
         put(COL_CH_SOURCE, detectionSource.name)
         put(COL_CH_CONFIDENCE, confidence)
     }
@@ -945,21 +951,28 @@ class BookDatabaseHelper(
         updatedAt = getLong(getColumnIndexOrThrow(COL_SG_UPDATED_AT)),
     )
 
-    private fun Cursor.toChapter(): Chapter = Chapter(
-        chapterId = getString(getColumnIndexOrThrow(COL_CH_CHAPTER_ID)),
-        bookId = getString(getColumnIndexOrThrow(COL_CH_BOOK_ID)),
-        title = getString(getColumnIndexOrThrow(COL_CH_TITLE)),
-        order = getInt(getColumnIndexOrThrow(COL_CH_ORDER)),
-        startOffset = getInt(getColumnIndexOrThrow(COL_CH_START)),
-        endOffset = getInt(getColumnIndexOrThrow(COL_CH_END)),
-        headingOffset = getInt(getColumnIndexOrThrow(COL_CH_HEADING)),
-        detectionSource = runCatching {
-            ChapterDetectionSource.valueOf(getString(getColumnIndexOrThrow(COL_CH_SOURCE)))
-        }.getOrDefault(ChapterDetectionSource.EPUB_FALLBACK),
-        confidence = getDouble(getColumnIndexOrThrow(COL_CH_CONFIDENCE)).toFloat(),
-        level = getInt(getColumnIndexOrThrow(COL_CH_LEVEL)),
-        volumeId = getStringOrNull(COL_CH_VOLUME_ID),
-    )
+    private fun Cursor.toChapter(): Chapter {
+        val section = runCatching {
+            ChapterSection.valueOf(getStringOrNull(COL_CH_SECTION) ?: ChapterSection.BODY.name)
+        }.getOrDefault(ChapterSection.BODY)
+        val rawVolumeId = getStringOrNull(COL_CH_VOLUME_ID)
+        return Chapter(
+            chapterId = getString(getColumnIndexOrThrow(COL_CH_CHAPTER_ID)),
+            bookId = getString(getColumnIndexOrThrow(COL_CH_BOOK_ID)),
+            title = getString(getColumnIndexOrThrow(COL_CH_TITLE)),
+            order = getInt(getColumnIndexOrThrow(COL_CH_ORDER)),
+            startOffset = getInt(getColumnIndexOrThrow(COL_CH_START)),
+            endOffset = getInt(getColumnIndexOrThrow(COL_CH_END)),
+            headingOffset = getInt(getColumnIndexOrThrow(COL_CH_HEADING)),
+            detectionSource = runCatching {
+                ChapterDetectionSource.valueOf(getString(getColumnIndexOrThrow(COL_CH_SOURCE)))
+            }.getOrDefault(ChapterDetectionSource.EPUB_FALLBACK),
+            confidence = getDouble(getColumnIndexOrThrow(COL_CH_CONFIDENCE)).toFloat(),
+            level = getInt(getColumnIndexOrThrow(COL_CH_LEVEL)),
+            volumeId = if (section == ChapterSection.RELATED) null else rawVolumeId,
+            section = section,
+        )
+    }
 
     private fun Cursor.toBookBlock(): BookBlock {
         val start = getInt(getColumnIndexOrThrow(COL_BLK_START))
@@ -1028,7 +1041,7 @@ class BookDatabaseHelper(
 
     companion object {
         const val DEFAULT_DATABASE_NAME = "xtt_library.db"
-        private const val DATABASE_VERSION = 8
+        private const val DATABASE_VERSION = 9
 
         private const val TABLE_BOOKS = "books"
         private const val COL_BOOK_ID = "book_id"
@@ -1190,6 +1203,7 @@ class BookDatabaseHelper(
         private const val COL_CH_HEADING = "heading_offset"
         private const val COL_CH_LEVEL = "level"
         private const val COL_CH_VOLUME_ID = "volume_id"
+        private const val COL_CH_SECTION = "section"
         private const val COL_CH_SOURCE = "detection_source"
         private const val COL_CH_CONFIDENCE = "confidence"
 
@@ -1256,6 +1270,7 @@ class BookDatabaseHelper(
                 $COL_CH_HEADING INTEGER NOT NULL,
                 $COL_CH_LEVEL INTEGER NOT NULL DEFAULT 0,
                 $COL_CH_VOLUME_ID TEXT,
+                $COL_CH_SECTION TEXT NOT NULL DEFAULT 'BODY',
                 $COL_CH_SOURCE TEXT NOT NULL,
                 $COL_CH_CONFIDENCE REAL NOT NULL,
                 FOREIGN KEY($COL_CH_BOOK_ID) REFERENCES $TABLE_BOOKS($COL_BOOK_ID) ON DELETE CASCADE

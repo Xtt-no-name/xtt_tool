@@ -3,7 +3,6 @@ package com.xtt.toolbox.data.importing
 import com.xtt.toolbox.data.content.BookContentStore
 import com.xtt.toolbox.data.model.BookFormat
 import com.xtt.toolbox.data.repository.BookRepository
-import com.xtt.toolbox.domain.content.BookBlock
 import com.xtt.toolbox.domain.content.BookBlockType
 import com.xtt.toolbox.domain.content.BookResource
 import com.xtt.toolbox.domain.content.BookResourceKind

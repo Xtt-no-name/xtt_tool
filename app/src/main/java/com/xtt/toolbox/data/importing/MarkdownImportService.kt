@@ -13,6 +13,7 @@ import com.xtt.toolbox.domain.content.BookDocument
 import com.xtt.toolbox.domain.content.BookResource
 import com.xtt.toolbox.domain.content.BookResourceKind
 import com.xtt.toolbox.domain.content.ExtractedResource
+import com.xtt.toolbox.domain.content.ImageFormatDetector
 import com.xtt.toolbox.domain.content.MarkdownImageReference
 import com.xtt.toolbox.domain.content.MarkdownParser
 import com.xtt.toolbox.domain.content.ParsedMarkdown
@@ -271,7 +272,7 @@ class MarkdownImportService(
                 val bytes = resourceReader.read(directoryUri, normalized) ?: return@forEach
                 if (bytes.isEmpty() || bytes.size > MAX_IMAGE_BYTES) return@forEach
                 if (totalBytes + bytes.size > MAX_TOTAL_IMAGE_BYTES) return@forEach
-                val detected = detectImageType(bytes) ?: return@forEach
+                val detected = ImageFormatDetector.detect(bytes) ?: return@forEach
                 val id = "md-res-${UUID.randomUUID()}"
                 val resource = BookResource(
                     resourceId = id,
@@ -292,30 +293,6 @@ class MarkdownImportService(
         }
         return ImageResolveResult(extracted, byKey)
     }
-
-    private fun detectImageType(bytes: ByteArray): ImageType? {
-        if (bytes.size < 12) return null
-        return when {
-            bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() ->
-                ImageType("image/jpeg", "jpg")
-
-            bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
-                bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() ->
-                ImageType("image/png", "png")
-
-            bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
-                bytes[2] == 'F'.code.toByte() ->
-                ImageType("image/gif", "gif")
-
-            bytes.copyOfRange(0, 4).contentEquals("RIFF".toByteArray()) &&
-                bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray()) ->
-                ImageType("image/webp", "webp")
-
-            else -> null
-        }
-    }
-
-    private data class ImageType(val mediaType: String, val extension: String)
 
     private companion object {
         const val MAX_IMAGE_BYTES = 30 * 1024 * 1024

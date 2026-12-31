@@ -11,6 +11,18 @@ data class ReleaseNotes(
 
 object ReleaseNotesCatalog {
     fun forVersion(versionCode: Int): ReleaseNotes? = when (versionCode) {
+        9 -> ReleaseNotes(
+            versionCode = 9,
+            versionName = "1.0.8",
+            title = "本次更新内容",
+            items = listOf(
+                "全新重设计「极简黑白」界面：采用瑞士刊物风柔和黑白画布、刊头与贴底极细索引栏，阅读与写作书架清爽陈列（经典风格完整保留）。",
+                "写作详情页新增「目录 / 相关」分栏与正倒序切换，默认生成作品设定、作品大纲、角色设定与灵感记录 4 个作品相关章节。",
+                "写作编辑器新增目录面板与多章节标签栏：可快速切换正文与作品相关章节，支持关闭标签与下拉浮窗拖拽排序。",
+                "作品相关章节独立管理，不计入正文章节数、总字数及 TXT/EPUB 导出内容。",
+                "优化国内更新检查源：优先高实时性镜像源并增加多源复核，避免旧版 CDN 缓存遮蔽新版本。",
+            ),
+        )
         8 -> ReleaseNotes(
             versionCode = 8,
             versionName = "1.0.7",

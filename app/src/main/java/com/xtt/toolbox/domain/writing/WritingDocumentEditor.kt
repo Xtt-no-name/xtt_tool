@@ -3,6 +3,7 @@ package com.xtt.toolbox.domain.writing
 import com.xtt.toolbox.data.model.Book
 import com.xtt.toolbox.data.model.Chapter
 import com.xtt.toolbox.data.model.ChapterDetectionSource
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.data.model.ShelfType
 import com.xtt.toolbox.domain.content.BookBlock
 import com.xtt.toolbox.domain.content.BookBlockType
@@ -14,6 +15,14 @@ import java.util.UUID
  * 每个章节的标题使用一个 HEADING 块表示；章节无内容时仍保留可重命名的标题块。
  */
 object WritingDocumentEditor {
+    /** 新建或首次初始化写作作品时默认生成的「作品相关」章节标题列表。 */
+    val DEFAULT_RELATED_TITLES: List<String> = listOf(
+        "作品设定",
+        "作品大纲",
+        "角色设定",
+        "灵感记录",
+    )
+
     fun validate(document: WritingDocument): WritingDocument {
         val book = document.book
         require(book.shelfType == ShelfType.WRITING) { "只有写作作品可以编辑" }
@@ -46,11 +55,13 @@ object WritingDocumentEditor {
         title: String,
         index: Int = document.document.chapters.size,
         volumeId: String? = null,
+        section: ChapterSection = ChapterSection.BODY,
     ): WritingDocument {
         validate(document)
         val normalizedTitle = title.trim()
         require(normalizedTitle.isNotEmpty()) { "章节标题不能为空" }
         require(index in 0..document.document.chapters.size) { "章节插入位置无效" }
+        val effectiveVolumeId = if (section == ChapterSection.RELATED) null else volumeId
         val chapterId = UUID.randomUUID().toString()
         val headingText = "$normalizedTitle\n"
         val insertAt = document.document.chapters.getOrNull(index)?.startOffset
@@ -99,7 +110,8 @@ object WritingDocumentEditor {
             detectionSource = ChapterDetectionSource.MANUAL,
             confidence = 1f,
             level = 1,
-            volumeId = volumeId,
+            volumeId = effectiveVolumeId,
+            section = section,
         )
         val orderedChapters = chapters.sortedBy { it.startOffset }.mapIndexed { order, chapter ->
             chapter.copy(order = order)
@@ -187,6 +199,10 @@ object WritingDocumentEditor {
         require(document.document.chapters.size > 1) { "至少保留一个章节" }
         val chapter = document.document.chapters.firstOrNull { it.chapterId == chapterId }
             ?: throw IllegalArgumentException("章节不存在")
+        if (chapter.section == ChapterSection.BODY) {
+            val bodyCount = document.document.chapters.count { it.section == ChapterSection.BODY }
+            require(bodyCount > 1) { "至少保留一个正文章节" }
+        }
         val removedLength = chapter.endOffset - chapter.startOffset
         val newText = document.text.removeRange(chapter.startOffset, chapter.endOffset)
         val blocks = document.document.blocks
@@ -315,8 +331,10 @@ object WritingDocumentEditor {
         volumeId: String?,
     ): WritingDocument {
         validate(document)
-        require(document.document.chapters.any { it.chapterId == chapterId }) {
-            "章节不存在"
+        val chapter = document.document.chapters.firstOrNull { it.chapterId == chapterId }
+            ?: throw IllegalArgumentException("章节不存在")
+        require(chapter.section == ChapterSection.BODY || volumeId == null) {
+            "作品相关章节不能移动到分卷"
         }
         return validate(
             document.copy(
@@ -327,6 +345,23 @@ object WritingDocumentEditor {
                 ),
             ),
         )
+    }
+
+    /** 若当前作品尚未有任何「作品相关」章节，则依次追加默认 4 个资料章节。 */
+    fun ensureDefaultRelatedChapters(document: WritingDocument): WritingDocument {
+        validate(document)
+        if (document.document.chapters.any { it.section == ChapterSection.RELATED }) {
+            return document
+        }
+        return DEFAULT_RELATED_TITLES.fold(document) { acc, title ->
+            addChapter(
+                document = acc,
+                title = title,
+                index = acc.document.chapters.size,
+                volumeId = null,
+                section = ChapterSection.RELATED,
+            )
+        }
     }
 
     fun blank(book: Book): WritingDocument {

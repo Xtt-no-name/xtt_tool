@@ -40,12 +40,16 @@ fun UiStylePickerDialog(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
                 .widthIn(max = 420.dp),
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(if (selectedStyle == UiStyle.MODERN) 6.dp else 24.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 10.dp,
+            shadowElevation = if (selectedStyle == UiStyle.MODERN) 0.dp else 10.dp,
             border = BorderStroke(
-                1.dp,
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                if (selectedStyle == UiStyle.MODERN) 0.75.dp else 1.dp,
+                if (selectedStyle == UiStyle.MODERN) {
+                    MaterialTheme.colorScheme.outlineVariant
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                },
             ),
         ) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
@@ -65,7 +69,7 @@ fun UiStylePickerDialog(
                     UiStylePreviewCard(
                         style = UiStyle.MODERN,
                         title = "极简黑白",
-                        subtitle = "冷调黑白高对比、全新极简布局与悬浮底栏",
+                        subtitle = "杂志刊物风纯黑白画布、细线架构与贴底索引栏",
                         badge = "推荐",
                         selected = selectedStyle == UiStyle.MODERN,
                         onClick = { onSelectStyle(UiStyle.MODERN) },
@@ -84,7 +88,7 @@ fun UiStylePickerDialog(
                 Spacer(Modifier.height(18.dp))
                 Button(
                     onClick = onConfirm,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (selectedStyle == UiStyle.MODERN) 2.dp else 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp),

@@ -1,16 +1,12 @@
 package com.xtt.toolbox.ui.writing
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
-import com.xtt.toolbox.ui.theme.isModern
-import com.xtt.toolbox.ui.theme.xttDesign
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,7 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -62,11 +59,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -77,8 +74,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -86,32 +83,42 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.content.BookBlockType
 import com.xtt.toolbox.domain.writing.WritingChapterDraft
-import com.xtt.toolbox.domain.writing.WritingChapterImage
+import com.xtt.toolbox.domain.writing.WritingEditorTab
+import com.xtt.toolbox.ui.components.AppActionMenu
+import com.xtt.toolbox.ui.components.AppActionMenuItem
 import com.xtt.toolbox.ui.components.BackArrowIcon
 import com.xtt.toolbox.ui.components.BoldIcon
 import com.xtt.toolbox.ui.components.BookIcon
+import com.xtt.toolbox.ui.components.CatalogPageIcon
+import com.xtt.toolbox.ui.components.ChevronDownIcon
+import com.xtt.toolbox.ui.components.CloseIcon
+import com.xtt.toolbox.ui.components.DragHandleIcon
 import com.xtt.toolbox.ui.components.GearIcon
 import com.xtt.toolbox.ui.components.HeadingIcon
+import com.xtt.toolbox.ui.components.ImageCropDialog
+import com.xtt.toolbox.ui.components.ImageCropPreset
 import com.xtt.toolbox.ui.components.ImageIcon
 import com.xtt.toolbox.ui.components.ItalicIcon
+import com.xtt.toolbox.ui.components.MoreVertIcon
 import com.xtt.toolbox.ui.components.QuoteIcon
 import com.xtt.toolbox.ui.components.RedoIcon
 import com.xtt.toolbox.ui.components.SearchIcon
 import com.xtt.toolbox.ui.components.SmartFormatIcon
 import com.xtt.toolbox.ui.components.TextLinesIcon
-import com.xtt.toolbox.ui.components.ToolboxIcon
 import com.xtt.toolbox.ui.components.UndoIcon
-import kotlinx.coroutines.Dispatchers
+import com.xtt.toolbox.ui.theme.isModern
+import com.xtt.toolbox.ui.theme.xttDesign
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -159,9 +166,10 @@ fun WritingEditorScreen(
     val onReplaceCurrent = callbacks.onReplaceCurrent
     val onReplaceAll = callbacks.onReplaceAll
     val onClearFind = callbacks.onClearFind
-    var showToolbox by remember { mutableStateOf(false) }
+    var showCatalog by remember { mutableStateOf(false) }
     var showFindReplace by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showTabsPopup by remember { mutableStateOf(false) }
     var overlayWasOpen by remember { mutableStateOf(false) }
     var selectedImageId by remember { mutableStateOf<String?>(null) }
     var titleEditing by remember { mutableStateOf(false) }
@@ -176,7 +184,7 @@ fun WritingEditorScreen(
     val hasTitleLine = draft != null &&
         draft.lineTypes.firstOrNull() == BookBlockType.HEADING &&
         titleLineEnd >= 0
-    val titleText = if (hasTitleLine && draft != null) {
+    val titleText = if (hasTitleLine) {
         draft.text.substring(0, titleLineEnd)
     } else {
         state.chapterTitle
@@ -255,7 +263,9 @@ fun WritingEditorScreen(
             )
         }
     }
-    var textLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var textLayoutResult by remember(state.chapterId, state.loading) {
+        mutableStateOf<TextLayoutResult?>(null)
+    }
     var editorBodyHeight by remember { mutableStateOf(0) }
     var textFieldTop by remember { mutableStateOf(0f) }
     val cursorMarginPx = with(density) { 24.dp.toPx() }
@@ -314,8 +324,8 @@ fun WritingEditorScreen(
         editorScroll.animateScrollTo(target)
     }
 
-    LaunchedEffect(showToolbox, showSettings, showFindReplace) {
-        if (showToolbox || showSettings || showFindReplace) {
+    LaunchedEffect(showCatalog, showSettings, showFindReplace) {
+        if (showCatalog || showSettings || showFindReplace) {
             overlayWasOpen = true
         } else if (overlayWasOpen) {
             overlayWasOpen = false
@@ -328,6 +338,18 @@ fun WritingEditorScreen(
     LaunchedEffect(state.chapterId, state.loading) {
         selectedImageId = null
         titleEditing = false
+        if (!state.loading) {
+            if (state.jumpToEndOnEnter) {
+                // 等待首帧完成测量与布局，确保 maxValue 反映当前章节的真实高度。
+                withFrameNanos { }
+                val maxScroll = editorScroll.maxValue
+                if (maxScroll < Int.MAX_VALUE) {
+                    editorScroll.scrollTo(maxScroll)
+                }
+            } else {
+                editorScroll.scrollTo(0)
+            }
+        }
     }
     LaunchedEffect(state.draft?.images) {
         val images = state.draft?.images.orEmpty()
@@ -343,12 +365,18 @@ fun WritingEditorScreen(
         }
     }
 
-    fun closeToolbox() {
-        showToolbox = false
-        showFindReplace = false
+    fun openCatalog() {
+        showTabsPopup = false
+        selectedImageId = null
+        titleEditing = false
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        callbacks.onRefreshCatalog()
+        showCatalog = true
     }
 
     fun openSettings() {
+        showTabsPopup = false
         showSettings = true
         focusManager.clearFocus()
         keyboardController?.hide()
@@ -365,9 +393,8 @@ fun WritingEditorScreen(
                 canUndo = state.canUndo,
                 canRedo = state.canRedo,
                 onBack = onBack,
-                onUndo = { onUndo(); keepEditorFocus() },
-                onRedo = { onRedo(); keepEditorFocus() },
                 onPreview = {
+                    showTabsPopup = false
                     selectedImageId = null
                     titleEditing = false
                     onPreview()
@@ -378,12 +405,38 @@ fun WritingEditorScreen(
                     onSmartFormat()
                     keepEditorFocus()
                 },
-                onToolbox = {
-                    showToolbox = true
+                onUndo = { onUndo(); keepEditorFocus() },
+                onRedo = { onRedo(); keepEditorFocus() },
+                onCatalog = { openCatalog() },
+                onFindReplace = {
+                    showTabsPopup = false
                     focusManager.clearFocus()
                     keyboardController?.hide()
+                    showFindReplace = true
                 },
+                onSettings = { openSettings() },
             )
+            if (state.openTabs.isNotEmpty()) {
+                WritingEditorTabBar(
+                    tabs = state.openTabs,
+                    activeChapterId = state.chapterId,
+                    popupExpanded = showTabsPopup,
+                    onTogglePopup = { showTabsPopup = !showTabsPopup },
+                    onDismissPopup = { showTabsPopup = false },
+                    onSelectTab = { chapterId ->
+                        showTabsPopup = false
+                        selectedImageId = null
+                        titleEditing = false
+                        callbacks.onSwitchTab(chapterId)
+                    },
+                    onCloseTab = { chapterId ->
+                        callbacks.onCloseTab(chapterId)
+                    },
+                    onMoveTab = { fromIndex, toIndex ->
+                        callbacks.onMoveTab(fromIndex, toIndex)
+                    },
+                )
+            }
             val chapterTitleContent: @Composable () -> Unit = {
                 if (draft != null) {
                     WritingChapterTitleField(
@@ -441,6 +494,7 @@ fun WritingEditorScreen(
                         onConsumeInsertedImageFocus = onConsumeInsertedImageFocus,
                         scrollState = editorScroll,
                         viewportHeight = editorBodyHeight,
+                        preferTrailingOnEntry = state.jumpToEndOnEnter,
                         header = chapterTitleContent,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -532,26 +586,53 @@ fun WritingEditorScreen(
             }
         }
 
-        if (showToolbox) {
-            WritingToolboxScreen(
-                onBack = { closeToolbox() },
-                onFindReplace = {
-                    showToolbox = false
-                    showFindReplace = true
-                },
-            )
+        if (showCatalog) {
+            val catalogDetail = state.catalogDetail
+            if (catalogDetail != null) {
+                val activeSection = catalogDetail.document.document.chapters
+                    .firstOrNull { it.chapterId == state.chapterId }
+                    ?.section
+                    ?: ChapterSection.BODY
+                WritingCatalogOverlay(
+                    detail = catalogDetail,
+                    coverPath = callbacks.coverPath,
+                    activeChapterId = state.chapterId,
+                    initialSection = activeSection,
+                    onBack = { showCatalog = false },
+                    onSelectChapter = { chapter ->
+                        showCatalog = false
+                        callbacks.onSelectCatalogChapter(chapter.chapterId)
+                    },
+                    onCreateVolume = callbacks.onCreateVolume,
+                    onRenameVolume = callbacks.onRenameVolume,
+                    onDeleteVolume = callbacks.onDeleteVolume,
+                    onCreateChapter = { title, volumeId, section ->
+                        callbacks.onCreateChapter(title, volumeId, section) {
+                            showCatalog = false
+                        }
+                    },
+                    onRenameChapter = callbacks.onRenameChapter,
+                    onDeleteChapter = callbacks.onDeleteChapter,
+                    onMoveChapter = callbacks.onMoveChapter,
+                    onMoveChapterUp = callbacks.onMoveChapterUp,
+                    onMoveChapterDown = callbacks.onMoveChapterDown,
+                    excludePunctuation = excludePunctuation,
+                )
+            }
         }
         if (showSettings) {
             WritingEditorSettingsScreen(
                 showFormatBar = state.showFormatBar,
                 showQuickBar = state.showQuickBar,
                 autoPairEnabled = state.autoPairEnabled,
+                jumpToEndOnEnter = state.jumpToEndOnEnter,
                 excludePunctuation = excludePunctuation,
                 punctuation = state.punctuation,
                 onBack = { showSettings = false },
                 onShowFormatBarChange = onShowFormatBarChange,
                 onShowQuickBarChange = onShowQuickBarChange,
                 onAutoPairChange = onAutoPairChange,
+                onJumpToEndOnEnterChange = callbacks.onJumpToEndOnEnterChange,
                 onExcludePunctuationChange = onExcludePunctuationChange,
                 onAddPunctuation = onAddPunctuation,
                 onRemovePunctuation = onRemovePunctuation,
@@ -561,8 +642,9 @@ fun WritingEditorScreen(
         }
 
         state.imageCropSource?.let { source ->
-            WritingImageCropDialog(
+            ImageCropDialog(
                 source = source,
+                preset = ImageCropPreset.WRITING_IMAGE,
                 busy = state.imageCropBusy,
                 onCancel = onCancelImageCrop,
                 onConfirm = onConfirmImageCrop,
@@ -594,8 +676,14 @@ fun WritingEditorScreen(
         }
     }
 
-    BackHandler(enabled = showToolbox) {
-        closeToolbox()
+    BackHandler(enabled = showTabsPopup) {
+        showTabsPopup = false
+    }
+    BackHandler(enabled = showCatalog) {
+        showCatalog = false
+    }
+    BackHandler(enabled = showSettings) {
+        showSettings = false
     }
 }
 
@@ -605,12 +693,15 @@ private fun WritingEditorTopBar(
     canUndo: Boolean,
     canRedo: Boolean,
     onBack: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
     onPreview: () -> Unit,
     onSmartFormat: () -> Unit,
-    onToolbox: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onCatalog: () -> Unit,
+    onFindReplace: () -> Unit,
+    onSettings: () -> Unit,
 ) {
+    var moreExpanded by remember { mutableStateOf(false) }
     val design = MaterialTheme.xttDesign
     Surface(
         color = if (design.isModern) {
@@ -627,45 +718,360 @@ private fun WritingEditorTopBar(
         ) {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.semantics { contentDescription = "返回" },
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { contentDescription = "返回" },
             ) { BackArrowIcon() }
             Spacer(Modifier.weight(1f))
             Text(
-                text = "$wordCount 字",
-                modifier = if (design.isModern) {
-                    Modifier
-                        .padding(end = 8.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                } else {
-                    Modifier.padding(end = 4.dp)
-                },
+                text = "${wordCount}字",
+                modifier = Modifier.padding(end = 4.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
             )
+            IconButton(
+                onClick = onPreview,
+                modifier = Modifier
+                    .size(38.dp)
+                    .semantics { contentDescription = "阅读预览" },
+            ) { BookIcon(Modifier.size(19.dp)) }
+            IconButton(
+                onClick = onSmartFormat,
+                modifier = Modifier
+                    .size(38.dp)
+                    .semantics { contentDescription = "智能排版" },
+            ) { SmartFormatIcon(Modifier.size(19.dp)) }
             IconButton(
                 onClick = onUndo,
                 enabled = canUndo,
-                modifier = Modifier.semantics { contentDescription = "撤销" },
-            ) { UndoIcon() }
+                modifier = Modifier
+                    .size(38.dp)
+                    .semantics { contentDescription = "撤销" },
+            ) { UndoIcon(Modifier.size(19.dp)) }
             IconButton(
                 onClick = onRedo,
                 enabled = canRedo,
-                modifier = Modifier.semantics { contentDescription = "重做" },
-            ) { RedoIcon() }
+                modifier = Modifier
+                    .size(38.dp)
+                    .semantics { contentDescription = "重做" },
+            ) { RedoIcon(Modifier.size(19.dp)) }
             IconButton(
-                onClick = onPreview,
-                modifier = Modifier.semantics { contentDescription = "阅读预览" },
-            ) { BookIcon() }
-            IconButton(
-                onClick = onSmartFormat,
-                modifier = Modifier.semantics { contentDescription = "智能排版" },
-            ) { SmartFormatIcon() }
-            IconButton(
-                onClick = onToolbox,
-                modifier = Modifier.semantics { contentDescription = "工具箱" },
-            ) { ToolboxIcon() }
+                onClick = onCatalog,
+                modifier = Modifier
+                    .size(38.dp)
+                    .semantics { contentDescription = "目录" },
+            ) { CatalogPageIcon(Modifier.size(19.dp)) }
+            Box {
+                IconButton(
+                    onClick = { moreExpanded = true },
+                    modifier = Modifier
+                        .size(38.dp)
+                        .semantics { contentDescription = "更多工具" },
+                ) { MoreVertIcon(Modifier.size(19.dp)) }
+                AppActionMenu(
+                    expanded = moreExpanded,
+                    onDismissRequest = { moreExpanded = false },
+                ) {
+                    AppActionMenuItem(
+                        text = "查找与替换",
+                        icon = { SearchIcon(Modifier.size(18.dp)) },
+                        onClick = {
+                            moreExpanded = false
+                            onFindReplace()
+                        },
+                    )
+                    AppActionMenuItem(
+                        text = "编辑器设置",
+                        icon = { GearIcon(Modifier.size(18.dp)) },
+                        onClick = {
+                            moreExpanded = false
+                            onSettings()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WritingEditorTabBar(
+    tabs: List<WritingEditorTab>,
+    activeChapterId: String?,
+    popupExpanded: Boolean,
+    onTogglePopup: () -> Unit,
+    onDismissPopup: () -> Unit,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onMoveTab: (Int, Int) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val activeIndex = tabs.indexOfFirst { it.chapterId == activeChapterId }
+    LaunchedEffect(activeChapterId, tabs.size) {
+        if (activeIndex in tabs.indices) {
+            listState.animateScrollToItem(activeIndex)
+        }
+    }
+    val design = MaterialTheme.xttDesign
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = if (design.isModern) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LazyRow(
+                    state = listState,
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(tabs, key = { it.chapterId }) { tab ->
+                        val selected = tab.chapterId == activeChapterId
+                        val canClose = selected && tabs.size > 1
+                        val chipShape = RoundedCornerShape(if (design.isModern) 5.dp else 8.dp)
+                        val tabBackground = when {
+                            selected && design.isModern -> MaterialTheme.colorScheme.surfaceContainerHigh
+                            selected -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
+                            else -> Color.Transparent
+                        }
+                        val tabTextColor = if (selected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        val tabCloseTint = MaterialTheme.colorScheme.onSurfaceVariant
+                        Row(
+                            modifier = Modifier
+                                .clip(chipShape)
+                                .background(tabBackground)
+                                .clickable(role = Role.Tab) { onSelectTab(tab.chapterId) }
+                                .padding(
+                                    start = 12.dp,
+                                    end = if (canClose) 4.dp else 12.dp,
+                                    top = 6.dp,
+                                    bottom = 6.dp,
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = tab.title.ifBlank { "未命名章节" },
+                                modifier = Modifier.widthIn(max = 136.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = tabTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (canClose) {
+                                Spacer(Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(
+                                            if (design.isModern) {
+                                                RoundedCornerShape(2.dp)
+                                            } else {
+                                                RoundedCornerShape(50)
+                                            },
+                                        )
+                                        .clickable(role = Role.Button) { onCloseTab(tab.chapterId) }
+                                        .semantics { contentDescription = "关闭标签 ${tab.title}" },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CloseIcon(
+                                        modifier = Modifier.size(13.dp),
+                                        tint = tabCloseTint,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Box {
+                    IconButton(
+                        onClick = onTogglePopup,
+                        modifier = Modifier
+                            .size(36.dp)
+                            .semantics { contentDescription = "管理已打开标签" },
+                    ) {
+                        ChevronDownIcon(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .rotate(if (popupExpanded) 180f else 0f),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (popupExpanded) {
+                        Popup(
+                            alignment = Alignment.TopEnd,
+                            onDismissRequest = onDismissPopup,
+                            properties = PopupProperties(focusable = true),
+                        ) {
+                            WritingOpenTabsPopup(
+                                tabs = tabs,
+                                activeChapterId = activeChapterId,
+                                onSelectTab = onSelectTab,
+                                onCloseTab = onCloseTab,
+                                onMoveTab = onMoveTab,
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun WritingOpenTabsPopup(
+    tabs: List<WritingEditorTab>,
+    activeChapterId: String?,
+    onSelectTab: (String) -> Unit,
+    onCloseTab: (String) -> Unit,
+    onMoveTab: (Int, Int) -> Unit,
+) {
+    val density = LocalDensity.current
+    val rowHeightPx = with(density) { 44.dp.toPx() }
+    val latestTabs by rememberUpdatedState(tabs)
+    val latestOnMove by rememberUpdatedState(onMoveTab)
+    var draggingChapterId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableStateOf(0f) }
+
+    val design = MaterialTheme.xttDesign
+    Surface(
+        modifier = Modifier
+            .padding(top = 40.dp, end = 8.dp)
+            .width(228.dp)
+            .heightIn(max = 320.dp),
+        shape = RoundedCornerShape(if (design.isModern) 4.dp else 14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = if (design.isModern) 0.dp else 4.dp,
+        shadowElevation = if (design.isModern) 0.dp else 8.dp,
+        border = BorderStroke(
+            width = 0.75.dp,
+            color = if (design.isModern) {
+                MaterialTheme.colorScheme.outlineVariant
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            },
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(vertical = 6.dp),
+        ) {
+            tabs.forEach { tab ->
+                val selected = tab.chapterId == activeChapterId
+                val isDragging = tab.chapterId == draggingChapterId
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .graphicsLayer {
+                            translationY = if (isDragging) dragOffsetY else 0f
+                        }
+                        .background(
+                            if (isDragging) {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                            } else {
+                                Color.Transparent
+                            },
+                        )
+                        .clickable(role = Role.Button) { onSelectTab(tab.chapterId) }
+                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = tab.title.ifBlank { "未命名章节" },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (tabs.size > 1) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .pointerInput(tab.chapterId) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            draggingChapterId = tab.chapterId
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragEnd = {
+                                            draggingChapterId = null
+                                            dragOffsetY = 0f
+                                        },
+                                        onDragCancel = {
+                                            draggingChapterId = null
+                                            dragOffsetY = 0f
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            dragOffsetY += dragAmount
+                                            val currentList = latestTabs
+                                            val currentIndex = currentList.indexOfFirst {
+                                                it.chapterId == tab.chapterId
+                                            }
+                                            if (currentIndex < 0) return@detectVerticalDragGestures
+                                            if (dragOffsetY > rowHeightPx * 0.65f &&
+                                                currentIndex < currentList.lastIndex
+                                            ) {
+                                                latestOnMove(currentIndex, currentIndex + 1)
+                                                dragOffsetY -= rowHeightPx
+                                            } else if (dragOffsetY < -rowHeightPx * 0.65f &&
+                                                currentIndex > 0
+                                            ) {
+                                                latestOnMove(currentIndex, currentIndex - 1)
+                                                dragOffsetY += rowHeightPx
+                                            }
+                                        },
+                                    )
+                                }
+                                .semantics { contentDescription = "拖动排序 ${tab.title}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DragHandleIcon(
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable(role = Role.Button) { onCloseTab(tab.chapterId) }
+                                .semantics { contentDescription = "关闭标签 ${tab.title}" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CloseIcon(
+                                modifier = Modifier.size(15.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -822,7 +1228,7 @@ private fun WritingContextBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = bookTitle,
+            text = "《$bookTitle》",
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -859,110 +1265,6 @@ private fun SaveFailureBar(onRetrySave: () -> Unit) {
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             TextButton(onClick = onRetrySave) { Text("重试") }
-        }
-    }
-}
-
-@Composable
-private fun WritingToolboxScreen(
-    onBack: () -> Unit,
-    onFindReplace: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
-    ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .navigationBarsPadding(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.semantics { contentDescription = "返回编辑器" },
-                ) { BackArrowIcon() }
-                Text(
-                    text = "写作工具",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button, onClick = onFindReplace)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SearchIcon()
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text("查找与替换", style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "在当前章节中查找、定位和替换文字",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        }
-    }
-}
-
-@Composable
-private fun WritingEditorImageCard(
-    path: String?,
-    alt: String,
-) {
-    val bitmap by produceState<Bitmap?>(initialValue = null, path) {
-        value = withContext(Dispatchers.IO) {
-            path?.let { filePath ->
-                runCatching {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(filePath, bounds)
-                    var sample = 1
-                    while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) {
-                        sample *= 2
-                    }
-                    BitmapFactory.decodeFile(
-                        filePath,
-                        BitmapFactory.Options().apply { inSampleSize = sample },
-                    )
-                }.getOrNull()
-            }
-        }
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap!!.asImageBitmap(),
-            contentDescription = alt,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(bitmap!!.width.toFloat() / bitmap!!.height)
-                .clip(RoundedCornerShape(6.dp)),
-            contentScale = ContentScale.FillWidth,
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(96.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "图片无法加载",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -1069,25 +1371,25 @@ private fun WritingChapterTitleField(
 }
 
 private class TitleVisualTransformation(
-    private val text: String,
+    private val sourceText: String,
     private val findMatches: List<IntRange>,
     private val currentMatchIndex: Int,
     private val matchColor: Color,
     private val currentMatchColor: Color,
 ) : VisualTransformation {
-    override fun filter(textValue: AnnotatedString): TransformedText {
+    override fun filter(text: AnnotatedString): TransformedText {
         val centered = buildAnnotatedString {
-            append(text)
-            if (text.isNotEmpty()) {
+            append(sourceText)
+            if (sourceText.isNotEmpty()) {
                 addStyle(
                     ParagraphStyle(textAlign = TextAlign.Center),
                     0,
-                    text.length,
+                    sourceText.length,
                 )
             }
             findMatches.forEachIndexed { index, range ->
-                val start = range.first.coerceIn(0, text.length)
-                val end = (range.last + 1).coerceIn(start, text.length)
+                val start = range.first.coerceIn(0, sourceText.length)
+                val end = (range.last + 1).coerceIn(start, sourceText.length)
                 if (end > start) {
                     addStyle(
                         SpanStyle(
@@ -1192,28 +1494,11 @@ private fun WritingFindPanel(
     onReplaceAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val design = MaterialTheme.xttDesign
-    val panelShape = RoundedCornerShape(16.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .imePadding()
-            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
-            .then(
-                if (design.isModern) {
-                    Modifier
-                        .clip(panelShape)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .border(
-                            width = 0.75.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = panelShape,
-                        )
-                        .padding(16.dp)
-                } else {
-                    Modifier
-                },
-            ),
+            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

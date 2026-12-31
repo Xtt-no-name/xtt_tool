@@ -85,7 +85,7 @@ class EpubParser {
                     warnings += "图片读取失败：$path"
                     return null
                 }
-                val detected = detectImageType(bytes)
+                val detected = ImageFormatDetector.detect(bytes)
                 if (detected == null) {
                     warnings += "不支持的图片格式：$path"
                     return null
@@ -817,28 +817,6 @@ class EpubParser {
             path.endsWith(".html", true) ||
             path.endsWith(".htm", true)
 
-    private fun detectImageType(bytes: ByteArray): ImageType? {
-        if (bytes.size < 12) return null
-        return when {
-            bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() ->
-                ImageType("image/jpeg", "jpg")
-
-            bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() &&
-                bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte() ->
-                ImageType("image/png", "png")
-
-            bytes[0] == 'G'.code.toByte() && bytes[1] == 'I'.code.toByte() &&
-                bytes[2] == 'F'.code.toByte() ->
-                ImageType("image/gif", "gif")
-
-            bytes.copyOfRange(0, 4).contentEquals("RIFF".toByteArray()) &&
-                bytes.copyOfRange(8, 12).contentEquals("WEBP".toByteArray()) ->
-                ImageType("image/webp", "webp")
-
-            else -> null
-        }
-    }
-
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
@@ -896,8 +874,6 @@ class EpubParser {
 
     private fun String.removeSuffixIgnoreCase(suffix: String): String =
         if (endsWith(suffix, ignoreCase = true)) dropLast(suffix.length) else this
-
-    private data class ImageType(val mediaType: String, val extension: String)
 
     private companion object {
         const val MAX_ENTRIES = 5_000

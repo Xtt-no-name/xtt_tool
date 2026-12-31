@@ -12,18 +12,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,16 +36,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.xtt.toolbox.MainActivity
 import com.xtt.toolbox.R
 import com.xtt.toolbox.data.AppContainerProvider
@@ -73,17 +75,21 @@ import com.xtt.toolbox.ui.components.AppActionMenuItem
 import com.xtt.toolbox.ui.components.AppIconButton
 import com.xtt.toolbox.ui.components.AppSnackbarHost
 import com.xtt.toolbox.ui.components.AppTopBar
+import com.xtt.toolbox.ui.components.AppVersionInfo
 import com.xtt.toolbox.ui.components.BookIcon
+import com.xtt.toolbox.ui.components.HomeCubePager
+import com.xtt.toolbox.ui.components.ImageCropDialog
+import com.xtt.toolbox.ui.components.ImageCropPreset
 import com.xtt.toolbox.ui.components.ImportIcon
 import com.xtt.toolbox.ui.components.PlusIcon
 import com.xtt.toolbox.ui.components.ProfileTopBar
 import com.xtt.toolbox.ui.components.SearchIcon
 import com.xtt.toolbox.ui.components.SettingsTopBar
 import com.xtt.toolbox.ui.components.SimpleTopBar
+import com.xtt.toolbox.ui.components.rememberHomePagerNavigator
 import com.xtt.toolbox.ui.importing.BatchImportDialog
 import com.xtt.toolbox.ui.importing.TxtImportScreen
 import com.xtt.toolbox.ui.importing.TxtImportViewModel
-import com.xtt.toolbox.ui.profile.AvatarCropDialog
 import com.xtt.toolbox.ui.profile.ProfileScreen
 import com.xtt.toolbox.ui.profile.ProfileViewModel
 import com.xtt.toolbox.ui.reading.ExternalLinkLauncher
@@ -105,6 +111,7 @@ import com.xtt.toolbox.ui.writing.WritingEditorViewModel
 import com.xtt.toolbox.ui.writing.WritingShelfScreen
 import com.xtt.toolbox.ui.writing.WritingViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -166,7 +173,8 @@ fun AppRoot() {
     var showReadingPicker by rememberSaveable { mutableStateOf(false) }
 
     var selectedTabName by rememberSaveable { mutableStateOf(MainTab.READING.name) }
-    var showProfile by rememberSaveable { mutableStateOf(false) }
+    var lastShelfTabName by rememberSaveable { mutableStateOf(MainTab.READING.name) }
+    var readingGridView by rememberSaveable { mutableStateOf(true) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showReadingSearch by rememberSaveable { mutableStateOf(false) }
     var showUiStylePrompt by rememberSaveable { mutableStateOf(false) }
@@ -179,37 +187,34 @@ fun AppRoot() {
     val searchHistoryEnabled by container.appSettingsStore.searchHistoryEnabled.collectAsState()
     val excludePunctuation by container.appSettingsStore.excludePunctuation.collectAsState()
     val showHiddenContent by container.appSettingsStore.showHiddenContent.collectAsState()
+    val cubeNavigationEnabled by container.appSettingsStore.cubeNavigationEnabled.collectAsState()
     val shelfGroups by container.shelfGroupRepository.groups.collectAsState()
     val searchHistory by container.searchHistoryStore.history.collectAsState()
     LaunchedEffect(searchHistoryEnabled) {
         container.searchHistoryStore.setEnabled(searchHistoryEnabled)
     }
     val selectedTab = MainTab.entries.firstOrNull { it.name == selectedTabName } ?: MainTab.READING
-    val tabStateHolder = rememberSaveableStateHolder()
-    val versionInfo = remember(context) {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
-    }
-    val currentVersionName = versionInfo?.versionName ?: "未知"
-    val currentVersionCode = versionInfo?.let { info ->
-        if (android.os.Build.VERSION.SDK_INT >= 28) {
-            info.longVersionCode.toInt()
-        } else {
-            @Suppress("DEPRECATION")
-            info.versionCode
-        }
-    } ?: 0
+    val lastShelfTab = MainTab.BOTTOM_BAR_TABS.firstOrNull { it.name == lastShelfTabName }
+        ?: MainTab.READING
+    val homeNavigator = rememberHomePagerNavigator()
+    val versionInfo = remember(context) { AppVersionInfo.read(context) }
+    val currentVersionName = versionInfo.versionName
+    val currentVersionCode = versionInfo.versionCode
     val releaseNoticeStore = remember(context) { ReleaseNoticeStore(context) }
     var releaseNotesNotice by remember { mutableStateOf<ReleaseNotes?>(null) }
     var availableUpdateNotice by remember { mutableStateOf<UpdateInfo?>(null) }
     var localNoticeChecked by remember { mutableStateOf(false) }
     var remoteNoticeChecked by remember { mutableStateOf(false) }
-    val isHomeVisible = selectedTab == MainTab.READING &&
-        !showProfile &&
-        !showReadingSearch &&
-        !readerState.isVisible &&
-        !importState.isVisible
+    val isSubPageOpen = readerState.isVisible ||
+        writingEditorState.visible ||
+        writingState.detail != null ||
+        importState.isVisible ||
+        showReadingSearch ||
+        showSettings
+    val isHomeVisible = selectedTab == MainTab.READING && !isSubPageOpen
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var snackbarJob by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -273,7 +278,10 @@ fun AppRoot() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val showMessage: (String) -> Unit = { message ->
-        scope.launch {
+        // 新提示到来时立即关闭旧提示并弹出新消息，无需等待旧消息超时消失。
+        snackbarJob?.cancel()
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarJob = scope.launch {
             snackbarHostState.showSnackbar(message)
         }
     }
@@ -334,8 +342,8 @@ fun AppRoot() {
     var pendingRestore by remember { mutableStateOf<BackupInfo?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var backupBusy by remember { mutableStateOf(false) }
-    LaunchedEffect(showProfile) {
-        if (showProfile) {
+    LaunchedEffect(selectedTab == MainTab.PROFILE, writingEditorState.visible) {
+        if (selectedTab == MainTab.PROFILE || writingHistory.isEmpty()) {
             writingHistory = withContext(Dispatchers.IO) {
                 container.writingHistoryRepository.loadLastYear()
             }
@@ -429,22 +437,29 @@ fun AppRoot() {
         }
     }
 
-    val writingCoverPicker = rememberLauncherForActivityResult(
+    // 全应用统一图片选择入口，避免三处重复注册并确保走同一源图裁剪链路。
+    var pendingImagePickTargetName by rememberSaveable { mutableStateOf<String?>(null) }
+    val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
-        if (uri != null) writingViewModel.setCover(uri)
-    }
-    val writingImagePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            writingEditorViewModel.prepareImageCrop(uri.toString())
+        val target = pendingImagePickTargetName
+            ?.let { name -> ImagePickTarget.entries.firstOrNull { it.name == name } }
+        pendingImagePickTargetName = null
+        if (uri != null && target != null) {
+            when (target) {
+                ImagePickTarget.WRITING_COVER -> writingViewModel.prepareCoverCrop(uri.toString())
+                ImagePickTarget.WRITING_IMAGE -> writingEditorViewModel.prepareImageCrop(uri.toString())
+                ImagePickTarget.PROFILE_AVATAR -> profileViewModel.updateAvatar(uri.toString())
+            }
         }
     }
-    val profileAvatarPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) profileViewModel.updateAvatar(uri.toString())
+    val launchImagePicker: (ImagePickTarget) -> Unit = { target ->
+        pendingImagePickTargetName = target.name
+        imagePicker.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+                ActivityResultContracts.PickVisualMedia.ImageOnly,
+            ),
+        )
     }
     val backupCreateLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
@@ -502,7 +517,8 @@ fun AppRoot() {
     LaunchedEffect(importedBook?.bookId) {
         if (importedBook != null) {
             selectedTabName = MainTab.READING.name
-            showProfile = false
+            lastShelfTabName = MainTab.READING.name
+            homeNavigator.animateTo(MainTab.READING)
             showMessage(context.getString(R.string.import_success, importedBook.title))
             importViewModel.consumeImported()
         }
@@ -589,12 +605,11 @@ fun AppRoot() {
         showReadingSearch = false
         readingSearchQuery = ""
     }
-    BackHandler(enabled = !readerState.isVisible && !importState.isVisible && showProfile) {
-        if (showSettings) {
-            showSettings = false
-        } else {
-            showProfile = false
-        }
+    BackHandler(
+        enabled = !readerState.isVisible && !importState.isVisible &&
+            !showReadingSearch && showSettings,
+    ) {
+        showSettings = false
     }
     BackHandler(
         enabled = !readerState.isVisible && writingEditorState.visible,
@@ -607,192 +622,131 @@ fun AppRoot() {
     ) {
         writingViewModel.closeDetail()
     }
+    BackHandler(enabled = !isSubPageOpen && selectedTab != MainTab.READING) {
+        homeNavigator.animateTo(MainTab.READING)
+    }
 
     Scaffold(
         topBar = {
-            // 状态栏在 App 内隐藏后，顶部避开刘海/挖孔区域。
-            Box(
-                Modifier.windowInsetsPadding(
-                    WindowInsets.displayCutout.only(WindowInsetsSides.Top),
-                ),
-            ) {
-            when {
-                readerState.isVisible -> Unit
+            if (isSubPageOpen) {
+                // 状态栏在 App 内隐藏后，顶部避开刘海/挖孔区域。
+                Box(
+                    Modifier.windowInsetsPadding(
+                        WindowInsets.displayCutout.only(WindowInsetsSides.Top),
+                    ),
+                ) {
+                    when {
+                        readerState.isVisible -> Unit
 
-                writingEditorState.visible -> Unit
+                        writingEditorState.visible -> Unit
 
-                writingState.detail != null -> WritingDetailTopBar(
-                    title = writingState.detail!!.book.title,
-                    onBack = writingViewModel::closeDetail,
-                    onExportTxt = {
-                        val detail = writingState.detail
-                        if (detail != null) {
-                            exportBytes = WritingTxtExport.build(detail.document)
-                                .toByteArray(Charsets.UTF_8)
-                            txtExportLauncher.launch(
-                                WritingTxtExport.suggestedFileName(detail.book.title),
-                            )
-                        }
-                    },
-                    onExportEpub = {
-                        val detail = writingState.detail
-                        if (detail != null) {
-                            scope.launch {
-                                val bytes = withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        val base = detail.book.contentLocation
-                                            ?.substringBeforeLast('/', "")
-                                            .orEmpty()
-                                        val resources = detail.document.document.resources
-                                            .filter { it.kind == BookResourceKind.IMAGE }
-                                            .mapNotNull { resource ->
-                                                val path = if (base.isBlank()) {
-                                                    resource.relativePath
-                                                } else {
-                                                    "$base/${resource.relativePath}"
-                                                }
-                                                container.contentStore
-                                                    .resolveResource(path)
-                                                    ?.takeIf { it.isFile }
-                                                    ?.readBytes()
-                                                    ?.let { resource.resourceId to it }
+                        writingState.detail != null -> WritingDetailTopBar(
+                            title = writingState.detail!!.book.title,
+                            onBack = writingViewModel::closeDetail,
+                            onExportTxt = {
+                                val detail = writingState.detail
+                                if (detail != null) {
+                                    exportBytes = WritingTxtExport.build(detail.document)
+                                        .toByteArray(Charsets.UTF_8)
+                                    txtExportLauncher.launch(
+                                        WritingTxtExport.suggestedFileName(detail.book.title),
+                                    )
+                                }
+                            },
+                            onExportEpub = {
+                                val detail = writingState.detail
+                                if (detail != null) {
+                                    scope.launch {
+                                        val bytes = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val base = detail.book.contentLocation
+                                                    ?.substringBeforeLast('/', "")
+                                                    .orEmpty()
+                                                val resources = detail.document.document.resources
+                                                    .filter { it.kind == BookResourceKind.IMAGE }
+                                                    .mapNotNull { resource ->
+                                                        val path = if (base.isBlank()) {
+                                                            resource.relativePath
+                                                        } else {
+                                                            "$base/${resource.relativePath}"
+                                                        }
+                                                        container.contentStore
+                                                            .resolveResource(path)
+                                                            ?.takeIf { it.isFile }
+                                                            ?.readBytes()
+                                                            ?.let { resource.resourceId to it }
+                                                    }
+                                                    .toMap()
+                                                WritingEpubExport.build(detail.document, resources)
                                             }
-                                            .toMap()
-                                        WritingEpubExport.build(detail.document, resources)
-                                    }
-                                }
-                                bytes.fold(
-                                    onSuccess = {
-                                        exportBytes = it
-                                        epubExportLauncher.launch(
-                                            WritingEpubExport.suggestedFileName(detail.book.title),
-                                        )
-                                    },
-                                    onFailure = {
-                                        showMessage("EPUB 导出准备失败：${it.message ?: "未知错误"}")
-                                    },
-                                )
-                            }
-                        }
-                    },
-                )
-
-                importState.isVisible -> SimpleTopBar(
-                    title = stringResource(R.string.import_book),
-                    onBack = { importViewModel.cancel() },
-                )
-
-                showReadingSearch -> ReadingSearchTopBar(
-                    query = readingSearchQuery,
-                    onQueryChange = { readingSearchQuery = it },
-                    onSubmit = { container.searchHistoryStore.record(readingSearchQuery) },
-                    onBack = {
-                        showReadingSearch = false
-                        readingSearchQuery = ""
-                    },
-                )
-
-                showProfile && showSettings -> SettingsTopBar(onBack = { showSettings = false })
-                showProfile -> ProfileTopBar(onBack = { showProfile = false })
-
-                else -> AppTopBar(
-                    title = stringResource(selectedTab.labelRes),
-                    subtitle = stringResource(selectedTab.subtitleRes),
-                    avatarState = avatarState,
-                    onAvatarClick = { showProfile = true },
-                    actions = {
-                        when (selectedTab) {
-                            MainTab.READING -> {
-                                AppIconButton(
-                                    contentDescription = stringResource(R.string.search),
-                                    onClick = {
-                                        readingSearchQuery = ""
-                                        showReadingSearch = true
-                                    },
-                                ) {
-                                    SearchIcon()
-                                }
-                            }
-
-                            MainTab.WRITING -> {
-                                Box {
-                                    AppIconButton(
-                                        contentDescription = stringResource(R.string.new_document),
-                                        onClick = { showWritingAdd = true },
-                                    ) {
-                                        PlusIcon()
-                                    }
-                                    AppActionMenu(
-                                        expanded = showWritingAdd,
-                                        onDismissRequest = { showWritingAdd = false },
-                                    ) {
-                                        AppActionMenuItem(
-                                            text = "从外部导入",
-                                            icon = { ImportIcon(Modifier.size(18.dp)) },
-                                            onClick = {
-                                                showWritingAdd = false
-                                                writingImportPicker.launch(
-                                                    arrayOf(
-                                                        "text/plain",
-                                                        "application/epub+zip",
-                                                        "application/zip",
-                                                        "application/octet-stream",
-                                                    ),
+                                        }
+                                        bytes.fold(
+                                            onSuccess = {
+                                                exportBytes = it
+                                                epubExportLauncher.launch(
+                                                    WritingEpubExport.suggestedFileName(detail.book.title),
                                                 )
                                             },
-                                        )
-                                        AppActionMenuItem(
-                                            text = "从阅读书架导入",
-                                            icon = { BookIcon(Modifier.size(18.dp)) },
-                                            onClick = {
-                                                showWritingAdd = false
-                                                showReadingPicker = true
-                                            },
-                                        )
-                                        AppActionMenuItem(
-                                            text = "新建作品",
-                                            icon = { PlusIcon(Modifier.size(18.dp)) },
-                                            onClick = {
-                                                showWritingAdd = false
-                                                showNewWriting = true
+                                            onFailure = {
+                                                showMessage("EPUB 导出准备失败：${it.message ?: "未知错误"}")
                                             },
                                         )
                                     }
                                 }
-                            }
+                            },
+                        )
 
-                            MainTab.TOOLBOX -> Unit
-                        }
-                    },
-                )
-            }
+                        importState.isVisible -> SimpleTopBar(
+                            title = stringResource(R.string.import_book),
+                            onBack = { importViewModel.cancel() },
+                        )
+
+                        showReadingSearch -> ReadingSearchTopBar(
+                            query = readingSearchQuery,
+                            onQueryChange = { readingSearchQuery = it },
+                            onSubmit = { container.searchHistoryStore.record(readingSearchQuery) },
+                            onBack = {
+                                showReadingSearch = false
+                                readingSearchQuery = ""
+                            },
+                        )
+
+                        showSettings -> SettingsTopBar(onBack = { showSettings = false })
+                    }
+                }
             }
         },
-        bottomBar = {
-            if (!showProfile && !showReadingSearch && !importState.isVisible &&
-                !readerState.isVisible && !writingEditorState.visible &&
-                writingState.detail == null
-            ) {
-                AppBottomBar(
-                    selected = selectedTab,
-                    onSelect = { tab -> selectedTabName = tab.name },
-                )
-            }
-        },
-        snackbarHost = { AppSnackbarHost(snackbarHostState) },
-        containerColor = MaterialTheme.colorScheme.background,
-        // 状态栏在 App 内已隐藏，内容顶部只保留 displayCutout，不再保留
-        // statusBars 顶部高度。普通页面仍保留底部导航；编辑器的底部由编辑器
-        // 自己处理 IME/导航 Insets。
-        contentWindowInsets = WindowInsets.displayCutout.union(
-            WindowInsets.systemBars.only(
-                if (writingEditorState.visible) {
-                    WindowInsetsSides.Horizontal
+        bottomBar = {},
+        snackbarHost = {
+            val snackbarModifier = if (!isSubPageOpen) {
+                if (!cubeNavigationEnabled && selectedTab != MainTab.PROFILE) {
+                    Modifier.navigationBarsPadding().padding(bottom = 64.dp)
                 } else {
-                    WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
-                },
-            ),
-        ),
+                    Modifier.navigationBarsPadding()
+                }
+            } else {
+                Modifier
+            }
+            AppSnackbarHost(snackbarHostState, modifier = snackbarModifier)
+        },
+        containerColor = MaterialTheme.colorScheme.background,
+        // 状态栏在 App 内已隐藏：主界面四面滑动时由各面自行处理顶部挖孔和底部导航安全区，
+        // 避免旋转或滑动时顶部/底部留白割裂；子页面沿用原有 Insets 行为。
+        contentWindowInsets = if (!isSubPageOpen) {
+            WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal).union(
+                WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
+            )
+        } else {
+            WindowInsets.displayCutout.union(
+                WindowInsets.systemBars.only(
+                    if (writingEditorState.visible) {
+                        WindowInsetsSides.Horizontal
+                    } else {
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom
+                    },
+                ),
+            )
+        },
     ) { innerPadding ->
         val contentModifier = Modifier.padding(innerPadding)
         when {
@@ -849,7 +803,7 @@ fun AppRoot() {
                 modifier = contentModifier,
             )
 
-            showProfile && showSettings -> SettingsScreen(
+            showSettings -> SettingsScreen(
                 themeMode = themeMode,
                 onThemeModeChange = container.appSettingsStore::setThemeMode,
                 readerSettings = readerSettings,
@@ -858,6 +812,8 @@ fun AppRoot() {
                 onSearchHistoryEnabledChange = container.appSettingsStore::setSearchHistoryEnabled,
                 showHiddenContent = showHiddenContent,
                 onShowHiddenContentChange = container.appSettingsStore::setShowHiddenContent,
+                cubeNavigationEnabled = cubeNavigationEnabled,
+                onCubeNavigationEnabledChange = container.appSettingsStore::setCubeNavigationEnabled,
                 uiStyle = uiStyle,
                 onUiStyleChange = { style ->
                     container.appSettingsStore.setUiStyle(style)
@@ -865,224 +821,348 @@ fun AppRoot() {
                 },
                 modifier = contentModifier,
             )
-            showProfile -> ProfileScreen(
-                onShowMessage = showMessage,
-                writingHistory = writingHistory,
-                profileState = profileState,
-                avatarState = avatarState,
-                onPickAvatar = {
-                    profileAvatarPicker.launch(
-                        androidx.activity.result.PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ),
-                    )
-                },
-                onClearAvatar = profileViewModel::clearAvatar,
-                onSaveNickname = profileViewModel::updateNickname,
-                onBackup = {
-                    backupCreateLauncher.launch("xtt-backup.zip")
-                },
-                onRestore = {
-                    backupOpenLauncher.launch(
-                        arrayOf("application/zip", "application/octet-stream"),
-                    )
-                },
-                onOpenSettings = { showSettings = true },
+
+            writingEditorState.visible -> WritingEditorScreen(
+                state = writingEditorState,
+                callbacks = WritingEditorCallbacks(
+                    onTextChange = { text, start, end, composing ->
+                        writingEditorViewModel.onTextChange(text, start, end, composing)
+                    },
+                    onTextChangeWithBias = writingEditorViewModel::onTextChange,
+                    onTitleChange = writingEditorViewModel::updateChapterTitle,
+                    onBack = writingEditorViewModel::close,
+                    onPreview = writingEditorViewModel::requestPreview,
+                    onPickImage = {
+                        launchImagePicker(ImagePickTarget.WRITING_IMAGE)
+                    },
+                    onRetrySave = writingEditorViewModel::retrySave,
+                    onShowFormatBarChange = writingEditorViewModel::setShowFormatBar,
+                    onShowQuickBarChange = writingEditorViewModel::setShowQuickBar,
+                    onAutoPairChange = writingEditorViewModel::setAutoPairEnabled,
+                    onJumpToEndOnEnterChange = writingEditorViewModel::setJumpToEndOnEnter,
+                    excludePunctuation = excludePunctuation,
+                    onExcludePunctuationChange = container.appSettingsStore::setExcludePunctuation,
+                    onInsertPunctuation = writingEditorViewModel::insertPunctuation,
+                    onDeleteImage = writingEditorViewModel::deleteImage,
+                    onConsumeInsertedImageFocus = writingEditorViewModel::consumeInsertedImageFocus,
+                    onCancelImageCrop = writingEditorViewModel::cancelImageCrop,
+                    onConfirmImageCrop = writingEditorViewModel::confirmImageCrop,
+                    onAddPunctuation = writingEditorViewModel::addPunctuation,
+                    onRemovePunctuation = writingEditorViewModel::removePunctuation,
+                    onMovePunctuation = writingEditorViewModel::movePunctuation,
+                    onResetPunctuation = writingEditorViewModel::resetPunctuation,
+                    onUndo = writingEditorViewModel::undo,
+                    onRedo = writingEditorViewModel::redo,
+                    onBold = writingEditorViewModel::toggleBold,
+                    onItalic = writingEditorViewModel::toggleItalic,
+                    onHeading = writingEditorViewModel::setHeading,
+                    onQuote = writingEditorViewModel::setQuote,
+                    onParagraph = writingEditorViewModel::setParagraph,
+                    onSmartFormat = { writingEditorViewModel.smartFormatChapter() },
+                    onFindQuery = writingEditorViewModel::updateFindQuery,
+                    onReplaceQuery = writingEditorViewModel::updateReplaceQuery,
+                    onFindNext = writingEditorViewModel::findNext,
+                    onReplaceCurrent = writingEditorViewModel::replaceCurrent,
+                    onReplaceAll = writingEditorViewModel::replaceAll,
+                    onClearFind = writingEditorViewModel::clearFind,
+                    onRefreshCatalog = writingEditorViewModel::refreshCatalog,
+                    onSelectCatalogChapter = writingEditorViewModel::openOrActivateTab,
+                    onSwitchTab = writingEditorViewModel::switchTab,
+                    onCloseTab = writingEditorViewModel::closeTab,
+                    onMoveTab = writingEditorViewModel::moveTab,
+                    onCreateVolume = writingEditorViewModel::createVolumeInCatalog,
+                    onRenameVolume = writingEditorViewModel::renameVolumeInCatalog,
+                    onDeleteVolume = writingEditorViewModel::deleteVolumeInCatalog,
+                    onCreateChapter = { title, volumeId, section, onCreated ->
+                        writingEditorViewModel.addChapterInCatalog(
+                            title = title,
+                            volumeId = volumeId,
+                            section = section,
+                            onCreated = { onCreated() },
+                        )
+                    },
+                    onRenameChapter = writingEditorViewModel::renameChapterInCatalog,
+                    onDeleteChapter = writingEditorViewModel::deleteChapterInCatalog,
+                    onMoveChapter = writingEditorViewModel::moveChapterInCatalog,
+                    onMoveChapterUp = writingEditorViewModel::moveChapterUpInCatalog,
+                    onMoveChapterDown = writingEditorViewModel::moveChapterDownInCatalog,
+                    coverPath = writingEditorState.bookId?.let { coverPaths[it] },
+                ),
                 modifier = contentModifier,
             )
 
-            else -> tabStateHolder.SaveableStateProvider(selectedTab.name) {
-                when (selectedTab) {
-                    MainTab.READING -> ReadingShelfScreen(
-                        books = books.filter { it.shelfType == ShelfType.READING },
-                        onImport = openTxtPicker,
-                        importInProgress = batchImportState.isRunning,
-                        onOpenBook = { book ->
-                            showProfile = false
-                            readerViewModel.open(book.bookId)
-                        },
-                        coverPaths = coverPaths,
-                        groups = shelfGroups,
-                        showHiddenContent = showHiddenContent,
-                        onCreateGroup = { name -> createShelfGroup(ShelfType.READING, name) },
-                        onRenameGroup = renameShelfGroup,
-                        onDeleteGroup = deleteShelfGroup,
-                        onToggleGroupHidden = toggleShelfGroupHidden,
-                        onAssignBookGroup = assignBookGroup,
-                        onToggleBookHidden = toggleBookHidden,
-                        onDeleteBook = { book ->
-                            scope.launch {
-                                val result = container.bookDeletionService.delete(book.bookId)
-                                result.fold(
-                                    onSuccess = { outcome ->
-                                        if (outcome.fileCleanupSucceeded) {
-                                            showMessage(
-                                                context.getString(
-                                                    R.string.delete_book_success,
-                                                    book.title,
-                                                ),
-                                            )
-                                        } else {
-                                            showMessage(
-                                                context.getString(
-                                                    R.string.delete_book_cleanup_pending,
-                                                    book.title,
-                                                ),
-                                            )
-                                            runCatching { container.cleanupOrphanContent() }
-                                        }
-                                    },
-                                    onFailure = {
-                                        showMessage(
-                                            context.getString(
-                                                R.string.delete_book_failed,
-                                                book.title,
-                                            ),
-                                        )
-                                    },
-                                )
-                            }
-                        },
-                        modifier = contentModifier,
-                    )
+            writingState.detail != null -> {
+                val detail = writingState.detail!!
+                WritingDetailScreen(
+                    detail = detail,
+                    coverPath = coverPaths[detail.book.bookId],
+                    onPickCover = {
+                        launchImagePicker(ImagePickTarget.WRITING_COVER)
+                    },
+                    onOpenChapter = { chapter ->
+                        writingEditorViewModel.open(
+                            detail.book.bookId,
+                            chapter.chapterId,
+                            resetTabs = true,
+                        )
+                    },
+                    onCreateVolume = writingViewModel::createVolume,
+                    onRenameVolume = writingViewModel::renameVolume,
+                    onDeleteVolume = writingViewModel::deleteVolume,
+                    onCreateChapter = writingViewModel::addChapter,
+                    onRenameChapter = writingViewModel::renameChapter,
+                    onDeleteChapter = writingViewModel::deleteChapter,
+                    onMoveChapter = writingViewModel::moveChapter,
+                    onMoveChapterUp = writingViewModel::moveChapterUp,
+                    onMoveChapterDown = writingViewModel::moveChapterDown,
+                    excludePunctuation = excludePunctuation,
+                    modifier = contentModifier,
+                )
+            }
 
-                    MainTab.WRITING -> {
-                        val detail = writingState.detail
-                        if (writingEditorState.visible) {
-                            WritingEditorScreen(
-                                state = writingEditorState,
-                                callbacks = WritingEditorCallbacks(
-                                    onTextChange = { text, start, end, composing ->
-                                        writingEditorViewModel.onTextChange(text, start, end, composing)
-                                    },
-                                    onTextChangeWithBias = writingEditorViewModel::onTextChange,
-                                    onTitleChange = writingEditorViewModel::updateChapterTitle,
-                                    onBack = writingEditorViewModel::close,
-                                    onPreview = writingEditorViewModel::requestPreview,
-                                    onPickImage = {
-                                        writingImagePicker.launch(
-                                            androidx.activity.result.PickVisualMediaRequest(
-                                                ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                            ),
-                                        )
-                                    },
-                                    onRetrySave = writingEditorViewModel::retrySave,
-                                    onShowFormatBarChange = writingEditorViewModel::setShowFormatBar,
-                                    onShowQuickBarChange = writingEditorViewModel::setShowQuickBar,
-                                    onAutoPairChange = writingEditorViewModel::setAutoPairEnabled,
-                                    excludePunctuation = excludePunctuation,
-                                    onExcludePunctuationChange =
-                                        container.appSettingsStore::setExcludePunctuation,
-                                    onInsertPunctuation = writingEditorViewModel::insertPunctuation,
-                                    onDeleteImage = writingEditorViewModel::deleteImage,
-                                    onConsumeInsertedImageFocus =
-                                        writingEditorViewModel::consumeInsertedImageFocus,
-                                    onCancelImageCrop = writingEditorViewModel::cancelImageCrop,
-                                    onConfirmImageCrop = writingEditorViewModel::confirmImageCrop,
-                                    onAddPunctuation = writingEditorViewModel::addPunctuation,
-                                    onRemovePunctuation = writingEditorViewModel::removePunctuation,
-                                    onMovePunctuation = writingEditorViewModel::movePunctuation,
-                                    onResetPunctuation = writingEditorViewModel::resetPunctuation,
-                                    onUndo = writingEditorViewModel::undo,
-                                    onRedo = writingEditorViewModel::redo,
-                                    onBold = writingEditorViewModel::toggleBold,
-                                    onItalic = writingEditorViewModel::toggleItalic,
-                                    onHeading = writingEditorViewModel::setHeading,
-                                    onQuote = writingEditorViewModel::setQuote,
-                                    onParagraph = writingEditorViewModel::setParagraph,
-                                    onSmartFormat = { writingEditorViewModel.smartFormatChapter() },
-                                    onFindQuery = writingEditorViewModel::updateFindQuery,
-                                    onReplaceQuery = writingEditorViewModel::updateReplaceQuery,
-                                    onFindNext = writingEditorViewModel::findNext,
-                                    onReplaceCurrent = writingEditorViewModel::replaceCurrent,
-                                    onReplaceAll = writingEditorViewModel::replaceAll,
-                                    onClearFind = writingEditorViewModel::clearFind,
-                                ),
-                                modifier = contentModifier,
-                            )
-                        } else if (detail != null) {
-                            WritingDetailScreen(
-                                detail = detail,
-                                coverPath = coverPaths[detail.book.bookId],
-                                onPickCover = {
-                                    writingCoverPicker.launch(
-                                        androidx.activity.result.PickVisualMediaRequest(
-                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                        ),
-                                    )
-                                },
-                                onOpenChapter = { chapter ->
-                                    writingEditorViewModel.open(
-                                        detail.book.bookId,
-                                        chapter.chapterId,
-                                    )
-                                },
-                                onCreateVolume = writingViewModel::createVolume,
-                                onRenameVolume = writingViewModel::renameVolume,
-                                onDeleteVolume = writingViewModel::deleteVolume,
-                                onCreateChapter = writingViewModel::addChapter,
-                                onRenameChapter = writingViewModel::renameChapter,
-                                onDeleteChapter = writingViewModel::deleteChapter,
-                                onMoveChapter = writingViewModel::moveChapter,
-                                onMoveChapterUp = writingViewModel::moveChapterUp,
-                                onMoveChapterDown = writingViewModel::moveChapterDown,
-                                excludePunctuation = excludePunctuation,
-                                modifier = contentModifier,
-                            )
+            else -> HomeCubePager(
+                currentTab = selectedTab,
+                cubeMode = cubeNavigationEnabled,
+                navigator = homeNavigator,
+                onTabChanged = { tab ->
+                    selectedTabName = tab.name
+                    if (tab != MainTab.PROFILE) {
+                        lastShelfTabName = tab.name
+                    }
+                },
+                bottomBar = { activeTab, onSelectTab ->
+                    AppBottomBar(
+                        selected = activeTab,
+                        onSelect = onSelectTab,
+                    )
+                },
+                modifier = contentModifier.fillMaxSize(),
+            ) { faceTab, bottomInset ->
+                Column(Modifier.fillMaxSize()) {
+                    val faceBodyModifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .then(
+                            if (bottomInset > 0.dp) {
+                                Modifier.padding(bottom = bottomInset)
+                            } else {
+                                Modifier.navigationBarsPadding()
+                            },
+                        )
+                    Box(
+                        Modifier.windowInsetsPadding(
+                            WindowInsets.displayCutout.only(WindowInsetsSides.Top),
+                        ),
+                    ) {
+                        if (faceTab == MainTab.PROFILE) {
+                            ProfileTopBar(onBack = { homeNavigator.animateTo(lastShelfTab) })
                         } else {
-                            WritingShelfScreen(
-                                books = books.filter { it.shelfType == ShelfType.WRITING },
-                                coverPaths = coverPaths,
-                                groups = shelfGroups,
-                                showHiddenContent = showHiddenContent,
-                                onCreateGroup = { name -> createShelfGroup(ShelfType.WRITING, name) },
-                                onRenameGroup = renameShelfGroup,
-                                onDeleteGroup = deleteShelfGroup,
-                                onToggleGroupHidden = toggleShelfGroupHidden,
-                                onAssignBookGroup = assignBookGroup,
-                                onToggleBookHidden = toggleBookHidden,
-                                onOpenBook = { book -> writingViewModel.open(book.bookId) },
-                                onDeleteBook = { book ->
-                                    scope.launch {
-                                        container.bookDeletionService.delete(book.bookId).fold(
-                                            onSuccess = { outcome ->
-                                                showMessage(
-                                                    if (outcome.fileCleanupSucceeded) {
-                                                        context.getString(
-                                                            R.string.delete_book_success,
-                                                            book.title,
-                                                        )
-                                                    } else {
-                                                        context.getString(
-                                                            R.string.delete_book_cleanup_pending,
-                                                            book.title,
-                                                        )
-                                                    },
-                                                )
-                                                if (!outcome.fileCleanupSucceeded) {
-                                                    runCatching { container.cleanupOrphanContent() }
+                            AppTopBar(
+                                title = stringResource(faceTab.labelRes),
+                                subtitle = stringResource(faceTab.subtitleRes),
+                                avatarState = avatarState,
+                                onAvatarClick = {
+                                    lastShelfTabName = faceTab.name
+                                    homeNavigator.animateTo(MainTab.PROFILE)
+                                },
+                                editorialIndex = "${faceTab.editorialCode} · ${faceTab.editorialTag}",
+                                actions = {
+                                    when (faceTab) {
+                                        MainTab.READING -> {
+                                            AppIconButton(
+                                                contentDescription = stringResource(R.string.search),
+                                                onClick = {
+                                                    readingSearchQuery = ""
+                                                    showReadingSearch = true
+                                                },
+                                            ) {
+                                                SearchIcon()
+                                            }
+                                        }
+
+                                        MainTab.WRITING -> {
+                                            Box {
+                                                AppIconButton(
+                                                    contentDescription = stringResource(R.string.new_document),
+                                                    onClick = { showWritingAdd = true },
+                                                ) {
+                                                    PlusIcon()
                                                 }
-                                            },
-                                            onFailure = {
-                                                showMessage(
-                                                    context.getString(
-                                                        R.string.delete_book_failed,
-                                                        book.title,
-                                                    ),
-                                                )
-                                            },
-                                        )
+                                                AppActionMenu(
+                                                    expanded = showWritingAdd,
+                                                    onDismissRequest = { showWritingAdd = false },
+                                                ) {
+                                                    AppActionMenuItem(
+                                                        text = "从外部导入",
+                                                        icon = { ImportIcon(Modifier.size(18.dp)) },
+                                                        onClick = {
+                                                            showWritingAdd = false
+                                                            writingImportPicker.launch(
+                                                                arrayOf(
+                                                                    "text/plain",
+                                                                    "application/epub+zip",
+                                                                    "application/zip",
+                                                                    "application/octet-stream",
+                                                                ),
+                                                            )
+                                                        },
+                                                    )
+                                                    AppActionMenuItem(
+                                                        text = "从阅读书架导入",
+                                                        icon = { BookIcon(Modifier.size(18.dp)) },
+                                                        onClick = {
+                                                            showWritingAdd = false
+                                                            showReadingPicker = true
+                                                        },
+                                                    )
+                                                    AppActionMenuItem(
+                                                        text = "新建作品",
+                                                        icon = { PlusIcon(Modifier.size(18.dp)) },
+                                                        onClick = {
+                                                            showWritingAdd = false
+                                                            showNewWriting = true
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        MainTab.PROFILE,
+                                        MainTab.TOOLBOX,
+                                        -> Unit
                                     }
                                 },
-                                modifier = contentModifier,
                             )
                         }
                     }
 
-                    MainTab.TOOLBOX -> ToolboxScreen(
-                        onShowMessage = showMessage,
-                        modifier = contentModifier,
-                    )
+                    when (faceTab) {
+                        MainTab.PROFILE -> ProfileScreen(
+                            onShowMessage = showMessage,
+                            writingHistory = writingHistory,
+                            profileState = profileState,
+                            avatarState = avatarState,
+                            onPickAvatar = {
+                                launchImagePicker(ImagePickTarget.PROFILE_AVATAR)
+                            },
+                            onClearAvatar = profileViewModel::clearAvatar,
+                            onSaveNickname = profileViewModel::updateNickname,
+                            onBackup = {
+                                backupCreateLauncher.launch("xtt-backup.zip")
+                            },
+                            onRestore = {
+                                backupOpenLauncher.launch(
+                                    arrayOf("application/zip", "application/octet-stream"),
+                                )
+                            },
+                            onOpenSettings = { showSettings = true },
+                            modifier = faceBodyModifier,
+                        )
+
+                        MainTab.READING -> ReadingShelfScreen(
+                            books = books.filter { it.shelfType == ShelfType.READING },
+                            onImport = openTxtPicker,
+                            importInProgress = batchImportState.isRunning,
+                            onOpenBook = { book -> readerViewModel.open(book.bookId) },
+                            coverPaths = coverPaths,
+                            groups = shelfGroups,
+                            showHiddenContent = showHiddenContent,
+                            onCreateGroup = { name -> createShelfGroup(ShelfType.READING, name) },
+                            onRenameGroup = renameShelfGroup,
+                            onDeleteGroup = deleteShelfGroup,
+                            onToggleGroupHidden = toggleShelfGroupHidden,
+                            onAssignBookGroup = assignBookGroup,
+                            onToggleBookHidden = toggleBookHidden,
+                            gridView = readingGridView,
+                            onGridViewChange = { readingGridView = it },
+                            onDeleteBook = { book ->
+                                scope.launch {
+                                    val result = container.bookDeletionService.delete(book.bookId)
+                                    result.fold(
+                                        onSuccess = { outcome ->
+                                            if (outcome.fileCleanupSucceeded) {
+                                                showMessage(
+                                                    context.getString(
+                                                        R.string.delete_book_success,
+                                                        book.title,
+                                                    ),
+                                                )
+                                            } else {
+                                                showMessage(
+                                                    context.getString(
+                                                        R.string.delete_book_cleanup_pending,
+                                                        book.title,
+                                                    ),
+                                                )
+                                                runCatching { container.cleanupOrphanContent() }
+                                            }
+                                        },
+                                        onFailure = {
+                                            showMessage(
+                                                context.getString(
+                                                    R.string.delete_book_failed,
+                                                    book.title,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            },
+                            modifier = faceBodyModifier,
+                        )
+
+                        MainTab.WRITING -> WritingShelfScreen(
+                            books = books.filter { it.shelfType == ShelfType.WRITING },
+                            coverPaths = coverPaths,
+                            groups = shelfGroups,
+                            showHiddenContent = showHiddenContent,
+                            onCreateGroup = { name -> createShelfGroup(ShelfType.WRITING, name) },
+                            onRenameGroup = renameShelfGroup,
+                            onDeleteGroup = deleteShelfGroup,
+                            onToggleGroupHidden = toggleShelfGroupHidden,
+                            onAssignBookGroup = assignBookGroup,
+                            onToggleBookHidden = toggleBookHidden,
+                            onOpenBook = { book -> writingViewModel.open(book.bookId) },
+                            onDeleteBook = { book ->
+                                scope.launch {
+                                    container.bookDeletionService.delete(book.bookId).fold(
+                                        onSuccess = { outcome ->
+                                            showMessage(
+                                                if (outcome.fileCleanupSucceeded) {
+                                                    context.getString(
+                                                        R.string.delete_book_success,
+                                                        book.title,
+                                                    )
+                                                } else {
+                                                    context.getString(
+                                                        R.string.delete_book_cleanup_pending,
+                                                        book.title,
+                                                    )
+                                                },
+                                            )
+                                            if (!outcome.fileCleanupSucceeded) {
+                                                runCatching { container.cleanupOrphanContent() }
+                                            }
+                                        },
+                                        onFailure = {
+                                            showMessage(
+                                                context.getString(
+                                                    R.string.delete_book_failed,
+                                                    book.title,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
+                            },
+                            modifier = faceBodyModifier,
+                        )
+
+                        MainTab.TOOLBOX -> ToolboxScreen(
+                            onShowMessage = showMessage,
+                            modifier = faceBodyModifier,
+                        )
+                    }
                 }
             }
         }
@@ -1116,12 +1196,23 @@ fun AppRoot() {
         }
     }
 
-    profileState.cropBitmap?.let { bitmap ->
-        AvatarCropDialog(
-            bitmap = bitmap,
+    profileState.cropSource?.let { source ->
+        ImageCropDialog(
+            source = source,
+            preset = ImageCropPreset.AVATAR,
             busy = profileState.busy,
             onCancel = profileViewModel::cancelAvatarCrop,
             onConfirm = profileViewModel::confirmAvatarCrop,
+        )
+    }
+
+    writingState.coverCropSource?.let { source ->
+        ImageCropDialog(
+            source = source,
+            preset = ImageCropPreset.COVER,
+            busy = writingState.coverCropBusy,
+            onCancel = writingViewModel::cancelCoverCrop,
+            onConfirm = writingViewModel::confirmCoverCrop,
         )
     }
 
@@ -1227,6 +1318,12 @@ fun AppRoot() {
             onMessage = showMessage,
         )
     }
+}
+
+private enum class ImagePickTarget {
+    PROFILE_AVATAR,
+    WRITING_COVER,
+    WRITING_IMAGE,
 }
 
 private tailrec fun Context.findActivity(): ComponentActivity? = when (this) {

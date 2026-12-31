@@ -16,7 +16,10 @@ import com.xtt.toolbox.domain.content.ImageFormatDetector
 import com.xtt.toolbox.domain.writing.WritingImageCropGeometry
 import com.xtt.toolbox.domain.writing.WritingImageCropRect
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -46,6 +49,42 @@ data class WritingImageCropSource(
         if (!source.isRecycled) source.recycle()
         if (preview !== source && !preview.isRecycled) preview.recycle()
     }
+}
+
+/**
+ * 延迟释放裁剪源图，避免弹窗退出动画或 RenderThread 仍引用 preview 时触发
+ * "trying to use a recycled bitmap"。
+ */
+fun WritingImageCropSource?.recycleLater(scope: CoroutineScope) {
+    val target = this ?: return
+    scope.launch {
+        delay(100)
+        target.recycle()
+    }
+}
+
+/** 按 EXIF 方向旋转或镜像位图；生成新位图时自动回收原位图。 */
+fun applyExifOrientation(source: Bitmap, orientation: Int): Bitmap {
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+        ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+        ExifInterface.ORIENTATION_TRANSPOSE -> {
+            matrix.postRotate(90f)
+            matrix.postScale(-1f, 1f)
+        }
+        ExifInterface.ORIENTATION_TRANSVERSE -> {
+            matrix.postRotate(270f)
+            matrix.postScale(-1f, 1f)
+        }
+        else -> return source
+    }
+    val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    if (rotated !== source) source.recycle()
+    return rotated
 }
 
 /**
@@ -170,7 +209,7 @@ class WritingImageImportService(
                         ExifInterface.ORIENTATION_NORMAL,
                     )
                 }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-                val source = applyOrientation(decoded, orientation)
+                val source = applyExifOrientation(decoded, orientation)
                 val preview = makePreview(source)
                 WritingImageCropSource(
                     source = source,
@@ -221,6 +260,37 @@ class WritingImageImportService(
         }
     }
 
+    /** 从源图按裁剪框重采样为严格正方形位图，供个人中心头像保存使用。 */
+    fun cropToSquareBitmap(
+        source: WritingImageCropSource,
+        rect: WritingImageCropRect,
+        outputSize: Int = 512,
+    ): Bitmap {
+        val clamped = WritingImageCropGeometry.clamp(
+            rect,
+            source.sourceWidth,
+            source.sourceHeight,
+        )
+        if (clamped.width <= 0 || clamped.height <= 0) {
+            throw IOException("裁剪区域无效")
+        }
+        val side = minOf(clamped.width, clamped.height).coerceAtLeast(1)
+        val left = (clamped.left + (clamped.width - side) / 2)
+            .coerceIn(0, (source.sourceWidth - side).coerceAtLeast(0))
+        val top = (clamped.top + (clamped.height - side) / 2)
+            .coerceIn(0, (source.sourceHeight - side).coerceAtLeast(0))
+        val targetSize = outputSize.coerceAtLeast(1)
+        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawBitmap(
+            source.source,
+            Rect(left, top, left + side, top + side),
+            Rect(0, 0, targetSize, targetSize),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
+        )
+        return output
+    }
+
     private fun makePreview(source: Bitmap): Bitmap {
         val maxEdge = maxOf(source.width, source.height)
         if (maxEdge <= PREVIEW_EDGE) return source
@@ -228,43 +298,6 @@ class WritingImageImportService(
         val width = (source.width * scale).toInt().coerceAtLeast(1)
         val height = (source.height * scale).toInt().coerceAtLeast(1)
         return Bitmap.createScaledBitmap(source, width, height, true)
-    }
-
-    /**
-     * 只解码一份供裁剪界面使用的中等尺寸位图，不创建 staged 资源。
-     * 与头像裁剪相同：限制解码尺寸、应用 EXIF 方向，取消时不产生图片文件。
-     */
-    suspend fun loadEditableImage(uri: String): Result<Bitmap> = withContext(Dispatchers.IO) {
-        runCatching {
-            val bytes = readBytes(uri)
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                throw IOException("图片无法解码")
-            }
-            var sample = 1
-            while (bounds.outWidth / sample > MAX_EDITABLE_EDGE ||
-                bounds.outHeight / sample > MAX_EDITABLE_EDGE
-            ) {
-                sample *= 2
-            }
-            val decoded = BitmapFactory.decodeByteArray(
-                bytes,
-                0,
-                bytes.size,
-                BitmapFactory.Options().apply {
-                    inSampleSize = sample
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
-                },
-            ) ?: throw IOException("图片无法解码")
-            val orientation = runCatching {
-                ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL,
-                )
-            }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-            applyOrientation(decoded, orientation)
-        }
     }
 
     /** 保存裁剪后的 JPEG/PNG 字节，复用与相册导入相同的内部资源约束。 */
@@ -348,32 +381,8 @@ class WritingImageImportService(
         )
     }
 
-    private fun applyOrientation(source: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(270f)
-                matrix.postScale(-1f, 1f)
-            }
-            else -> return source
-        }
-        val rotated = Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-        if (rotated !== source) source.recycle()
-        return rotated
-    }
-
     private companion object {
         const val MAX_IMAGE_BYTES = 32 * 1024 * 1024
-        const val MAX_EDITABLE_EDGE = 1600
         const val MAX_SOURCE_EDGE = 4096
         const val PREVIEW_EDGE = 1600
         const val MAX_CROP_OUTPUT_EDGE = 2048

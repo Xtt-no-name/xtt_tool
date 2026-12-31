@@ -101,7 +101,7 @@ fun UpdateCheckDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
+        shape = RoundedCornerShape(if (design.isModern) 6.dp else 20.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("检查更新") },
         text = {
@@ -263,7 +263,7 @@ fun UpdateAvailableDialog(
                 onDismiss()
             }
         },
-        shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
+        shape = RoundedCornerShape(if (design.isModern) 6.dp else 20.dp),
         containerColor = MaterialTheme.colorScheme.surface,
         title = { Text("发现新版本 ${info.latestVersion}") },
         text = {

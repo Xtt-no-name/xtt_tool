@@ -8,11 +8,17 @@ import com.xtt.toolbox.data.local.BookDatabaseHelper
 import com.xtt.toolbox.data.model.Book
 import com.xtt.toolbox.data.model.BookFormat
 import com.xtt.toolbox.data.model.BookVolume
+import com.xtt.toolbox.data.model.Chapter
+import com.xtt.toolbox.data.model.ChapterDetectionSource
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.data.model.ShelfType
 import com.xtt.toolbox.data.model.SourceType
 import com.xtt.toolbox.data.repository.SqliteBookRepository
 import com.xtt.toolbox.data.repository.SqliteReaderAnnotationRepository
 import com.xtt.toolbox.data.repository.SqliteShelfGroupRepository
+import com.xtt.toolbox.domain.content.BookBlock
+import com.xtt.toolbox.domain.content.BookBlockType
+import com.xtt.toolbox.domain.content.BookDocument
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -137,6 +143,84 @@ class WritingDatabaseMigrationInstrumentedTest {
             repository.insert(copy).getOrThrow()
             repository.reload()
             assertEquals("origin-book", repository.getBook(copy.bookId)?.originBookId)
+        } finally {
+            helper.close()
+        }
+    }
+
+    @Test
+    fun v9MigrationDefaultsLegacyChaptersToBodyAndPersistsRelatedSection() = runBlocking {
+        createV4Database()
+        val helper = BookDatabaseHelper(context, databaseName)
+        try {
+            val repository = SqliteBookRepository(helper)
+            repository.reload()
+            val legacyDocument = repository.loadDocument("legacy-book")!!
+            assertEquals(ChapterSection.BODY, legacyDocument.chapters.single().section)
+
+            val writingBook = Book.create(
+                title = "带作品相关的书",
+                shelfType = ShelfType.WRITING,
+                sourceType = SourceType.CREATED,
+                format = BookFormat.DRAFT,
+                now = 2,
+            )
+            val doc = BookDocument(
+                chapters = listOf(
+                    Chapter(
+                        chapterId = "ch-body",
+                        bookId = writingBook.bookId,
+                        title = "第一章",
+                        order = 0,
+                        startOffset = 0,
+                        endOffset = 4,
+                        headingOffset = 0,
+                        detectionSource = ChapterDetectionSource.MANUAL,
+                        confidence = 1f,
+                        level = 1,
+                        section = ChapterSection.BODY,
+                    ),
+                    Chapter(
+                        chapterId = "ch-related",
+                        bookId = writingBook.bookId,
+                        title = "作品大纲",
+                        order = 1,
+                        startOffset = 4,
+                        endOffset = 9,
+                        headingOffset = 4,
+                        detectionSource = ChapterDetectionSource.MANUAL,
+                        confidence = 1f,
+                        level = 1,
+                        section = ChapterSection.RELATED,
+                    ),
+                ),
+                blocks = listOf(
+                    BookBlock(
+                        blockId = "blk-body",
+                        order = 0,
+                        type = BookBlockType.HEADING,
+                        startOffset = 0,
+                        endOffset = 4,
+                        level = 1,
+                    ),
+                    BookBlock(
+                        blockId = "blk-related",
+                        order = 1,
+                        type = BookBlockType.HEADING,
+                        startOffset = 4,
+                        endOffset = 9,
+                        level = 1,
+                    ),
+                ),
+                resources = emptyList(),
+            )
+            repository.insertDocument(writingBook, doc).getOrThrow()
+
+            val reloaded = repository.loadDocument(writingBook.bookId)!!
+            assertEquals(2, reloaded.chapters.size)
+            assertEquals(ChapterSection.BODY, reloaded.chapters[0].section)
+            assertEquals(ChapterSection.RELATED, reloaded.chapters[1].section)
+            assertNull(reloaded.chapters[1].volumeId)
         } finally {
             helper.close()
         }

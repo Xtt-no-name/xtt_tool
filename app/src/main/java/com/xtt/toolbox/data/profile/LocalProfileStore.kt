@@ -4,11 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
 import android.media.ExifInterface
 import android.net.Uri
+import com.xtt.toolbox.data.importing.applyExifOrientation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -152,9 +152,7 @@ class LocalProfileStore(private val context: Context) {
                     )
                 }
             }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
-            val rotated = applyOrientation(decoded, orientation)
-            if (rotated !== decoded) decoded.recycle()
-            rotated
+            applyExifOrientation(decoded, orientation)
         }
     }
 
@@ -204,27 +202,6 @@ class LocalProfileStore(private val context: Context) {
     fun clearAvatar(): Boolean = runCatching {
         avatarFile.delete() || !avatarFile.exists()
     }.getOrDefault(false)
-
-    private fun applyOrientation(source: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(270f)
-                matrix.postScale(-1f, 1f)
-            }
-            else -> return source
-        }
-        return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-    }
 
     private companion object {
         const val KEY_NICKNAME = "nickname"

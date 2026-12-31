@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -100,7 +99,9 @@ fun WritingHeatmap(
                             repeat(WritingHeatmapModel.COLUMNS) { column ->
                                 val cell = cells[row * WritingHeatmapModel.COLUMNS + column]
                                 val isSelected = selectedCell?.date == cell.date
-                                val shape = RoundedCornerShape(3.dp)
+                                val shape = RoundedCornerShape(
+                                    if (MaterialTheme.xttDesign.isModern) 1.5.dp else 3.dp,
+                                )
                                 Box(
                                     modifier = Modifier
                                         .size(cellSize)
@@ -228,24 +229,24 @@ private fun levelColor(level: Int): Color {
     }
 }
 
-/** 现代风格冷调黑白灰阶：浅色由冷银灰递进至碳黑，深色由深炭灰递进至冷白。 */
+/** 瑞士刊物风柔和黑白灰阶：浅色由浅纸灰递进至松烟墨，深色由暗石墨递进至柔纸白。 */
 private fun modernLevelColor(level: Int, isDark: Boolean): Color {
     if (isDark) {
         return when (level) {
-            1 -> Color(0xFF2B303C)
-            2 -> Color(0xFF565E70)
-            3 -> Color(0xFFA2AAB8)
-            else -> Color(0xFFF5F7FA)
+            1 -> Color(0xFF2D2D34)
+            2 -> Color(0xFF575760)
+            3 -> Color(0xFF94949C)
+            else -> Color(0xFFD8D8D4)
         }
     }
     return when (level) {
-        1 -> Color(0xFFD7DCE4)
-        2 -> Color(0xFFA5AEBC)
-        3 -> Color(0xFF555D6B)
-        else -> Color(0xFF101216)
+        1 -> Color(0xFFD8D8D3)
+        2 -> Color(0xFFA2A29E)
+        3 -> Color(0xFF585856)
+        else -> Color(0xFF1C1C1E)
     }
 }
 
-/** 现代风格无记录底色，浅色为冷银灰，深色为深炭黑。 */
+/** 瑞士刊物风无记录底色。 */
 private fun modernEmptyColor(isDark: Boolean): Color =
-    if (isDark) Color(0xFF181B22) else Color(0xFFEEF0F4)
+    if (isDark) Color(0xFF19191E) else Color(0xFFF1F1ED)

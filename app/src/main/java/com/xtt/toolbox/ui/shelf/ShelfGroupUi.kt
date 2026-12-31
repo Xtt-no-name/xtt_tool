@@ -69,7 +69,7 @@ fun ShelfGroupCover(
 ) {
     val design = MaterialTheme.xttDesign
     val covers = books.take(4).map { coverPaths[it.bookId] }
-    val shape = RoundedCornerShape(if (design.isModern) 10.dp else 12.dp)
+    val shape = RoundedCornerShape(if (design.isModern) 2.dp else 12.dp)
     Box(
         modifier = modifier
             .clip(shape)
@@ -151,10 +151,10 @@ fun HiddenBadge(modifier: Modifier = Modifier) {
     Text(
         text = "已隐藏",
         modifier = modifier
-            .clip(RoundedCornerShape(if (design.isModern) 5.dp else 6.dp))
+            .clip(RoundedCornerShape(if (design.isModern) 3.dp else 6.dp))
             .background(
                 if (design.isModern) {
-                    MaterialTheme.colorScheme.inverseSurface
+                    MaterialTheme.colorScheme.surfaceContainerHighest
                 } else {
                     MaterialTheme.colorScheme.tertiaryContainer
                 },
@@ -162,7 +162,7 @@ fun HiddenBadge(modifier: Modifier = Modifier) {
             .padding(horizontal = 6.dp, vertical = 2.dp),
         style = MaterialTheme.typography.labelSmall,
         color = if (design.isModern) {
-            MaterialTheme.colorScheme.inverseOnSurface
+            MaterialTheme.colorScheme.onSurfaceVariant
         } else {
             MaterialTheme.colorScheme.onTertiaryContainer
         },
@@ -506,7 +506,7 @@ fun ShelfGroupPickerDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("取消") }
         },
-        shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
+        shape = RoundedCornerShape(if (design.isModern) 6.dp else 20.dp),
     )
 }
 
@@ -576,7 +576,7 @@ fun ShelfGroupDetailDialog(
         Surface(
             modifier = Modifier.fillMaxSize().safeDrawingPadding(),
             color = MaterialTheme.colorScheme.background,
-            shape = RoundedCornerShape(if (design.isModern) 24.dp else 20.dp),
+            shape = RoundedCornerShape(if (design.isModern) 2.dp else 20.dp),
         ) {
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -619,14 +619,16 @@ fun ShelfGroupDetailDialog(
                             Card(
                                 onClick = { onOpenBook(book) },
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(if (design.isModern) 2.dp else 14.dp),
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surface,
                                 ),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 border = androidx.compose.foundation.BorderStroke(
-                                    1.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                                    if (design.isModern) 0.75.dp else 1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(
+                                        alpha = if (design.isModern) 1f else 0.55f,
+                                    ),
                                 ),
                             ) {
                                 Row(

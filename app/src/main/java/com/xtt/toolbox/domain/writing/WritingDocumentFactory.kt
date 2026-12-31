@@ -6,7 +6,6 @@ import com.xtt.toolbox.data.model.ChapterDetectionSource
 import com.xtt.toolbox.domain.content.BookBlock
 import com.xtt.toolbox.domain.content.BookBlockType
 import com.xtt.toolbox.domain.content.BookDocument
-import com.xtt.toolbox.domain.content.BookResource
 import com.xtt.toolbox.domain.content.ExtractedResource
 import java.util.UUID
 

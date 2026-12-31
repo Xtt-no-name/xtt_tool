@@ -8,7 +8,6 @@ import com.xtt.toolbox.data.repository.BookRepository
 import com.xtt.toolbox.domain.chapter.TextOffsets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.UUID
 
 /**
  * 阅读书架转入写作书架（同一身份）和创建独立可编辑副本。

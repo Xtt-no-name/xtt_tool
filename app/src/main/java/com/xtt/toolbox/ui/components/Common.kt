@@ -37,7 +37,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.xtt.toolbox.R
 import com.xtt.toolbox.ui.theme.isModern
@@ -70,16 +69,11 @@ fun StatusPill(
     val design = MaterialTheme.xttDesign
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(50),
+        shape = if (design.isModern) RoundedCornerShape(4.dp) else RoundedCornerShape(50),
         color = if (design.isModern) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+            MaterialTheme.colorScheme.surfaceVariant
         } else {
             MaterialTheme.colorScheme.secondaryContainer
-        },
-        border = if (design.isModern) {
-            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
-        } else {
-            null
         },
     ) {
         Text(
@@ -87,7 +81,7 @@ fun StatusPill(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             style = MaterialTheme.typography.labelSmall,
             color = if (design.isModern) {
-                MaterialTheme.colorScheme.onSurface
+                MaterialTheme.colorScheme.onSurfaceVariant
             } else {
                 MaterialTheme.colorScheme.onSecondaryContainer
             },
@@ -129,104 +123,6 @@ fun InsetDivider(modifier: Modifier = Modifier) {
             alpha = if (design.isModern) 0.45f else 0.55f,
         ),
     )
-}
-
-@Composable
-fun FeatureRow(
-    icon: @Composable () -> Unit,
-    title: String,
-    description: String,
-    status: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val design = MaterialTheme.xttDesign
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    MaterialTheme.colorScheme.primaryContainer.copy(
-                        alpha = if (design.isModern) 0.5f else 0.65f,
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            icon()
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        StatusPill(status)
-        Spacer(Modifier.width(4.dp))
-        ChevronRightIcon(
-            modifier = Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.outline,
-        )
-    }
-}
-
-@Composable
-fun InfoRow(
-    icon: @Composable () -> Unit,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-) {
-    val design = MaterialTheme.xttDesign
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    MaterialTheme.colorScheme.primaryContainer.copy(
-                        alpha = if (design.isModern) 0.5f else 0.65f,
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            icon()
-        }
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
 }
 
 @Composable
@@ -305,62 +201,6 @@ fun EmptyStateCard(
 }
 
 @Composable
-fun EmptyHintCard(
-    icon: @Composable () -> Unit,
-    title: String,
-    message: String,
-    modifier: Modifier = Modifier,
-) {
-    val design = MaterialTheme.xttDesign
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(design.tileCornerRadius),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = design.cardElevation),
-        border = BorderStroke(
-            width = design.cardBorderWidth,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = design.cardBorderAlpha),
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        MaterialTheme.colorScheme.primaryContainer.copy(
-                            alpha = if (design.isModern) 0.45f else 0.55f,
-                        ),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                icon()
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun ScreenNote(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
@@ -378,14 +218,13 @@ fun ViewModeToggle(
     val design = MaterialTheme.xttDesign
     if (design.isModern) {
         Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = design.segmentedTrackColor.takeIf { it != Color.Transparent }
-                ?: MaterialTheme.colorScheme.surfaceVariant,
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             ViewModeButtons(
                 isGrid = isGrid,
                 onModeChange = onModeChange,
-                modifier = Modifier.padding(3.dp),
+                modifier = Modifier.padding(2.dp),
             )
         }
     } else {
@@ -401,12 +240,12 @@ private fun ViewModeButtons(
 ) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         val design = MaterialTheme.xttDesign
         val gridTint = if (design.isModern) {
             if (isGrid) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
@@ -415,7 +254,7 @@ private fun ViewModeButtons(
         }
         val listTint = if (design.isModern) {
             if (!isGrid) {
-                MaterialTheme.colorScheme.onPrimary
+                MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             }
@@ -449,9 +288,13 @@ private fun ViewModeButton(
     val design = MaterialTheme.xttDesign
     if (design.isModern) {
         Surface(
-            modifier = Modifier.size(34.dp),
-            shape = RoundedCornerShape(10.dp),
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+            modifier = Modifier.size(32.dp),
+            shape = RoundedCornerShape(4.dp),
+            color = if (selected) {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            } else {
+                Color.Transparent
+            },
             shadowElevation = 0.dp,
         ) {
             Box(

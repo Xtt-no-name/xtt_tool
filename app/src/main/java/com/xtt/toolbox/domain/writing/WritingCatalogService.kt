@@ -2,6 +2,8 @@ package com.xtt.toolbox.domain.writing
 
 import com.xtt.toolbox.data.model.Book
 import com.xtt.toolbox.data.model.BookVolume
+import com.xtt.toolbox.data.model.Chapter
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.data.repository.BookRepository
 import java.util.UUID
 
@@ -10,6 +12,10 @@ data class WritingDetail(
     val volumes: List<BookVolume>,
 ) {
     val book: Book get() = document.book
+    val bodyChapters: List<Chapter>
+        get() = document.document.chapters.filter { it.section == ChapterSection.BODY }
+    val relatedChapters: List<Chapter>
+        get() = document.document.chapters.filter { it.section == ChapterSection.RELATED }
 }
 
 /**
@@ -76,20 +82,43 @@ class WritingCatalogService(
         bookId: String,
         title: String,
         volumeId: String?,
+        section: ChapterSection = ChapterSection.BODY,
     ): Result<WritingDetail> {
         val current = load(bookId).getOrElse { return Result.failure(it) }
-        if (volumeId != null && current.volumes.none { it.volumeId == volumeId }) {
+        val effectiveVolumeId = if (section == ChapterSection.RELATED) null else volumeId
+        if (effectiveVolumeId != null && current.volumes.none { it.volumeId == effectiveVolumeId }) {
             return Result.failure(IllegalArgumentException("分卷不属于当前作品"))
+        }
+        val chapters = current.document.document.chapters
+        val insertIndex = if (section == ChapterSection.BODY) {
+            val lastBodyIndex = chapters.indexOfLast { it.section == ChapterSection.BODY }
+            if (lastBodyIndex >= 0) lastBodyIndex + 1 else 0
+        } else {
+            chapters.size
         }
         val updated = try {
             WritingDocumentEditor.addChapter(
                 current.document,
                 title = title,
-                volumeId = volumeId,
+                index = insertIndex,
+                volumeId = effectiveVolumeId,
+                section = section,
             )
         } catch (error: Throwable) {
             return Result.failure(error)
         }
+        return saveAndReload(updated)
+    }
+
+    /** 为缺少「作品相关」章节的作品补齐默认 4 个资料章节；已有相关章节时直接返回。 */
+    suspend fun ensureDefaultRelatedChapters(bookId: String): Result<WritingDetail> {
+        val current = load(bookId).getOrElse { return Result.failure(it) }
+        if (current.relatedChapters.isNotEmpty()) {
+            return Result.success(current)
+        }
+        val updated = runCatching {
+            WritingDocumentEditor.ensureDefaultRelatedChapters(current.document)
+        }.getOrElse { return Result.failure(it) }
         return saveAndReload(updated)
     }
 
@@ -149,19 +178,28 @@ class WritingCatalogService(
 
     suspend fun moveChapterUp(bookId: String, chapterId: String): Result<WritingDetail> {
         val current = load(bookId).getOrElse { return Result.failure(it) }
-        val ids = current.document.document.chapters.map { it.chapterId }.toMutableList()
-        val index = ids.indexOf(chapterId)
+        val chapters = current.document.document.chapters
+        val index = chapters.indexOfFirst { it.chapterId == chapterId }
         if (index <= 0) return Result.success(current)
-        ids[index] = ids[index - 1].also { ids[index - 1] = ids[index] }
+        val section = chapters[index].section
+        val prevSameSection = (index - 1 downTo 0).firstOrNull { chapters[it].section == section }
+            ?: return Result.success(current)
+        val ids = chapters.map { it.chapterId }.toMutableList()
+        ids[index] = ids[prevSameSection].also { ids[prevSameSection] = ids[index] }
         return reorderChapters(bookId, ids)
     }
 
     suspend fun moveChapterDown(bookId: String, chapterId: String): Result<WritingDetail> {
         val current = load(bookId).getOrElse { return Result.failure(it) }
-        val ids = current.document.document.chapters.map { it.chapterId }.toMutableList()
-        val index = ids.indexOf(chapterId)
-        if (index < 0 || index >= ids.lastIndex) return Result.success(current)
-        ids[index] = ids[index + 1].also { ids[index + 1] = ids[index] }
+        val chapters = current.document.document.chapters
+        val index = chapters.indexOfFirst { it.chapterId == chapterId }
+        if (index < 0 || index >= chapters.lastIndex) return Result.success(current)
+        val section = chapters[index].section
+        val nextSameSection = (index + 1..chapters.lastIndex)
+            .firstOrNull { chapters[it].section == section }
+            ?: return Result.success(current)
+        val ids = chapters.map { it.chapterId }.toMutableList()
+        ids[index] = ids[nextSameSection].also { ids[nextSameSection] = ids[index] }
         return reorderChapters(bookId, ids)
     }
 

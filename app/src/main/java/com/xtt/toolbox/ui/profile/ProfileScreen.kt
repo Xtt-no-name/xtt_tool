@@ -30,16 +30,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.xtt.toolbox.R
 import com.xtt.toolbox.data.profile.AvatarImageState
 import com.xtt.toolbox.data.profile.ProfileRules
 import com.xtt.toolbox.domain.writing.WritingDailyStat
 import com.xtt.toolbox.ui.components.AppSectionCard
+import com.xtt.toolbox.ui.components.AppVersionInfo
 import com.xtt.toolbox.ui.components.BackupIcon
 import com.xtt.toolbox.ui.components.ChevronRightIcon
 import com.xtt.toolbox.ui.components.InfoIcon
@@ -48,6 +47,7 @@ import com.xtt.toolbox.ui.components.PenIcon
 import com.xtt.toolbox.ui.components.SectionHeader
 import com.xtt.toolbox.ui.components.StatusPill
 import com.xtt.toolbox.ui.components.TextLinesIcon
+import com.xtt.toolbox.ui.editorial.EditorialProfileContent
 import com.xtt.toolbox.ui.theme.isModern
 import com.xtt.toolbox.ui.theme.xttDesign
 import com.xtt.toolbox.ui.update.UpdateCheckDialog
@@ -68,22 +68,9 @@ fun ProfileScreen(
 ) {
     val context = LocalContext.current
     val design = MaterialTheme.xttDesign
-    val versionName = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "未知"
-    }
-    val versionCode = remember {
-        runCatching {
-            val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            if (android.os.Build.VERSION.SDK_INT >= 28) {
-                info.longVersionCode.toInt()
-            } else {
-                @Suppress("DEPRECATION")
-                info.versionCode
-            }
-        }.getOrDefault(0)
-    }
+    val versionInfo = remember(context) { AppVersionInfo.read(context) }
+    val versionName = versionInfo.versionName
+    val versionCode = versionInfo.versionCode
     var selectedHeatmapDate by remember { mutableStateOf<String?>(null) }
     var editingNickname by remember { mutableStateOf(false) }
     var nicknameDraft by remember { mutableStateOf(profileState.nickname) }
@@ -91,6 +78,29 @@ fun ProfileScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showUpdateCheck by remember { mutableStateOf(false) }
     val blankInteraction = remember { MutableInteractionSource() }
+    if (design.isModern) {
+        EditorialProfileContent(
+            versionName = versionName,
+            writingHistory = writingHistory,
+            profileState = profileState,
+            avatarState = avatarState,
+            selectedHeatmapDate = selectedHeatmapDate,
+            onSelectedHeatmapDateChange = { selectedHeatmapDate = it },
+            onPickAvatar = onPickAvatar,
+            onClearAvatar = onClearAvatar,
+            onEditNickname = {
+                nicknameDraft = profileState.nickname
+                nicknameError = null
+                editingNickname = true
+            },
+            onOpenSettings = onOpenSettings,
+            onBackup = onBackup,
+            onRestore = onRestore,
+            onOpenAbout = { showAbout = true },
+            onOpenUpdateCheck = { showUpdateCheck = true },
+            modifier = modifier,
+        )
+    } else {
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -241,6 +251,7 @@ fun ProfileScreen(
                 }
             }
         }
+    }
     }
 
     if (editingNickname) {

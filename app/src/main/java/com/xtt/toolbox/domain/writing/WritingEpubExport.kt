@@ -1,5 +1,6 @@
 package com.xtt.toolbox.domain.writing
 
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.content.BookBlockType
 import com.xtt.toolbox.domain.content.BookResource
 import com.xtt.toolbox.domain.content.BookResourceKind
@@ -17,7 +18,8 @@ import java.util.zip.ZipOutputStream
  * 从当前内部内容模型生成合法 EPUB 3。
  *
  * 这是“新建 EPUB”导出，不是原 EPUB 高保真回写：原导入包的 XHTML/CSS/OPF
- * 没有被当前模型保留。图片会作为 EPUB 内部资源写入，正文不出现应用私有路径或资源 ID。
+ * 没有被当前模型保留。仅导出正文目录章节（排除作品相关资料章节）；
+ * 图片会作为 EPUB 内部资源写入，正文不出现应用私有路径或资源 ID。
  */
 object WritingEpubExport {
     private const val MIME_TYPE = "application/epub+zip"
@@ -41,7 +43,9 @@ h1.chapter-title { text-align: center; font-size: 1.5em; margin: 1em 0; }
         document: WritingDocument,
         resourceBytes: Map<String, ByteArray>,
     ): ByteArray {
-        val chapters = document.document.chapters.sortedBy { it.order }
+        val allChapters = document.document.chapters.sortedBy { it.order }
+        val chapters = allChapters.filter { it.section == ChapterSection.BODY }
+        val lastDocumentChapterId = allChapters.lastOrNull()?.chapterId
         val resourceFiles = mutableMapOf<String, String>()
         val assignedImageIds = mutableSetOf<String>()
         val chapterDocs = chapters.mapIndexed { index, chapter ->
@@ -49,7 +53,8 @@ h1.chapter-title { text-align: center; font-size: 1.5em; margin: 1em 0; }
                 document = document,
                 chapter = chapter,
                 index = index + 1,
-                isLastChapter = index == chapters.lastIndex,
+                isLastChapter = index == chapters.lastIndex &&
+                    chapter.chapterId == lastDocumentChapterId,
                 assignedImageIds = assignedImageIds,
                 resourceBytes = resourceBytes,
                 resourceFiles = resourceFiles,

@@ -112,6 +112,34 @@ class WritingChapterEditorTest {
     }
 
     @Test
+    fun initialBodyOffsetJumpToEndTargetsChapterEnd() {
+        val document = WritingDocumentEditor.blank(book())
+        val chapterId = document.document.chapters.single().chapterId
+        var draft = WritingChapterEditor.load(document, chapterId)!!
+        draft = WritingChapterEditor.updateText(draft, "第一章\n\n　　第一段\n　　第二段")
+        assertEquals(
+            draft.text.length,
+            WritingChapterEditor.initialBodyOffset(draft, jumpToEnd = true),
+        )
+        val emptyBody = WritingChapterEditor.updateText(draft, "第一章\n")
+        assertEquals(
+            emptyBody.text.length,
+            WritingChapterEditor.initialBodyOffset(emptyBody, jumpToEnd = true),
+        )
+        val plainDoc = WritingDocumentFactory.plainText(book(), "第一段\n第二段", "")
+        val plainDraft = WritingChapterEditor.load(
+            plainDoc,
+            plainDoc.document.chapters.single().chapterId,
+        )!!
+        assertEquals(
+            plainDraft.text.length,
+            WritingChapterEditor.initialBodyOffset(plainDraft, jumpToEnd = true),
+        )
+        val emptyDraft = plainDraft.copy(text = "", lineTypes = listOf(BookBlockType.PARAGRAPH))
+        assertEquals(0, WritingChapterEditor.initialBodyOffset(emptyDraft, jumpToEnd = true))
+    }
+
+    @Test
     fun clearingBodyKeepsChapterTitle() {
         val document = WritingDocumentEditor.blank(book())
         var draft = WritingChapterEditor.load(

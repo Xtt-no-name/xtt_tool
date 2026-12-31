@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import com.xtt.toolbox.data.AppContainerProvider
 import com.xtt.toolbox.data.importing.BatchImportCoordinator
 import com.xtt.toolbox.data.importing.BatchImportSummary
-import com.xtt.toolbox.data.importing.MarkdownImageDirectoryStore
 import com.xtt.toolbox.data.importing.SharedPreferencesMarkdownImageDirectoryStore
 import com.xtt.toolbox.data.model.Book
 import com.xtt.toolbox.data.model.BookFormat

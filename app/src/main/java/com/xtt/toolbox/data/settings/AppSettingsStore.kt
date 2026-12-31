@@ -43,6 +43,15 @@ class AppSettingsStore(context: Context) {
         preferences.getBoolean(KEY_SHOW_HIDDEN_CONTENT, true),
     )
     val showHiddenContent: StateFlow<Boolean> = _showHiddenContent.asStateFlow()
+    private val _cubeNavigationEnabled = MutableStateFlow(
+        preferences.getBoolean(KEY_CUBE_NAVIGATION, false),
+    )
+    val cubeNavigationEnabled: StateFlow<Boolean> = _cubeNavigationEnabled.asStateFlow()
+
+    fun setCubeNavigationEnabled(enabled: Boolean) {
+        _cubeNavigationEnabled.value = enabled
+        preferences.edit().putBoolean(KEY_CUBE_NAVIGATION, enabled).apply()
+    }
 
     fun setShowHiddenContent(enabled: Boolean) {
         _showHiddenContent.value = enabled
@@ -125,6 +134,7 @@ class AppSettingsStore(context: Context) {
         const val KEY_SEARCH_HISTORY = "search_history_enabled"
         const val KEY_EXCLUDE_PUNCTUATION = "word_count_exclude_punctuation"
         const val KEY_SHOW_HIDDEN_CONTENT = "show_hidden_content"
+        const val KEY_CUBE_NAVIGATION = "cube_navigation_enabled"
         const val KEY_FONT_SIZE = "reader_font_size"
         const val KEY_LINE_HEIGHT = "reader_line_height"
         const val KEY_PARAGRAPH_SPACING = "reader_paragraph_spacing"

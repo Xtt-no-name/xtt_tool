@@ -1,8 +1,6 @@
 package com.xtt.toolbox.ui.reading
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
@@ -35,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -48,9 +42,10 @@ import com.xtt.toolbox.R
 import com.xtt.toolbox.data.model.Book
 import com.xtt.toolbox.domain.search.ReadingSearchRules
 import com.xtt.toolbox.domain.reading.ReadingShelfOrdering
-import com.xtt.toolbox.ui.components.AppSectionCard
 import com.xtt.toolbox.ui.components.BackArrowIcon
 import com.xtt.toolbox.ui.components.SearchIcon
+import com.xtt.toolbox.ui.editorial.EditorialHairlineDivider
+import com.xtt.toolbox.ui.editorial.EditorialSectionHeader
 import com.xtt.toolbox.ui.theme.isModern
 import com.xtt.toolbox.ui.theme.xttDesign
 
@@ -76,52 +71,24 @@ fun ReadingSearchTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(68.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(64.dp)
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (design.isModern) {
-                    IconButton(onClick = onBack) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(design.iconChipBackground)
-                                .border(
-                                    width = 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant,
-                                    shape = CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            BackArrowIcon()
-                        }
-                    }
-                } else {
-                    IconButton(onClick = onBack) {
-                        BackArrowIcon()
-                    }
+                IconButton(onClick = onBack) {
+                    BackArrowIcon()
                 }
                 if (design.isModern) {
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
-                        ),
-                    ) {
-                        ReadingSearchInput(
-                            query = query,
-                            onQueryChange = onQueryChange,
-                            onSubmit = onSubmit,
-                            focusRequester = focusRequester,
-                            modern = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
+                    ReadingSearchInput(
+                        query = query,
+                        onQueryChange = onQueryChange,
+                        onSubmit = onSubmit,
+                        focusRequester = focusRequester,
+                        modern = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                    )
                 } else {
                     ReadingSearchInput(
                         query = query,
@@ -133,7 +100,9 @@ fun ReadingSearchTopBar(
                     )
                 }
             }
-            if (design.showTopBarDivider) {
+            if (design.isModern) {
+                EditorialHairlineDivider(strong = true)
+            } else if (design.showTopBarDivider) {
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                 )
@@ -166,14 +135,13 @@ private fun ReadingSearchInput(
             onValueChange = onQueryChange,
             modifier = modifier.focusRequester(focusRequester),
             singleLine = true,
-            shape = RoundedCornerShape(24.dp),
             placeholder = { Text(stringResource(R.string.reading_search_hint)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
             trailingIcon = trailingIcon,
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 disabledIndicatorColor = Color.Transparent,
@@ -227,30 +195,35 @@ fun ReadingSearchScreen(
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         ) {
             if (historyEnabled && history.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.reading_search_history),
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    TextButton(onClick = onClearHistory) {
-                        Text(stringResource(R.string.reading_search_clear))
-                    }
-                }
                 if (design.isModern) {
-                    AppSectionCard {
-                        Column(Modifier.padding(vertical = 4.dp)) {
-                            SearchHistoryEntries(
-                                history = history,
-                                onHistoryClick = onHistoryClick,
-                                modern = true,
-                            )
+                    EditorialSectionHeader(
+                        index = "01",
+                        title = stringResource(R.string.reading_search_history),
+                        trailing = {
+                            TextButton(onClick = onClearHistory) {
+                                Text(stringResource(R.string.reading_search_clear))
+                            }
+                        },
+                    )
+                    SearchHistoryEntries(
+                        history = history,
+                        onHistoryClick = onHistoryClick,
+                        modern = true,
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.reading_search_history),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TextButton(onClick = onClearHistory) {
+                            Text(stringResource(R.string.reading_search_clear))
                         }
                     }
-                } else {
                     SearchHistoryEntries(
                         history = history,
                         onHistoryClick = onHistoryClick,
@@ -313,12 +286,7 @@ private fun SearchHistoryEntries(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { onHistoryClick(term) }
-                    .padding(
-                        start = if (modern) 12.dp else 0.dp,
-                        end = if (modern) 12.dp else 0.dp,
-                        top = 12.dp,
-                        bottom = 12.dp,
-                    ),
+                    .padding(vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SearchIcon(
@@ -329,6 +297,9 @@ private fun SearchHistoryEntries(
                     text = term,
                     style = MaterialTheme.typography.bodyLarge,
                 )
+            }
+            if (modern) {
+                EditorialHairlineDivider()
             }
         }
     }

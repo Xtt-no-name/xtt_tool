@@ -6,7 +6,6 @@ import com.xtt.toolbox.data.content.FileBookContentStore
 import com.xtt.toolbox.data.importing.AndroidTxtDocumentSource
 import com.xtt.toolbox.data.importing.EpubImportService
 import com.xtt.toolbox.data.importing.MarkdownImageAttachmentService
-import com.xtt.toolbox.data.importing.MarkdownImageDirectoryStore
 import com.xtt.toolbox.data.importing.MarkdownImportService
 import com.xtt.toolbox.data.importing.SafMarkdownResourceReader
 import com.xtt.toolbox.data.importing.SharedPreferencesMarkdownImageDirectoryStore

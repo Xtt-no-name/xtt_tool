@@ -1,6 +1,5 @@
 package com.xtt.toolbox.domain.writing
 
-import com.xtt.toolbox.data.model.Chapter
 import com.xtt.toolbox.domain.content.BookBlock
 import com.xtt.toolbox.domain.content.BookBlockType
 import com.xtt.toolbox.domain.content.BookDocument
@@ -45,7 +44,11 @@ data class WritingChapterDraft(
 }
 
 object WritingChapterEditor {
-    fun initialBodyOffset(draft: WritingChapterDraft): Int {
+    fun initialBodyOffset(
+        draft: WritingChapterDraft,
+        jumpToEnd: Boolean = false,
+    ): Int {
+        if (jumpToEnd) return draft.text.length
         val firstLineEnd = draft.text.indexOf('\n')
         if (draft.lineTypes.firstOrNull() != BookBlockType.HEADING) return 0
         if (firstLineEnd < 0) return draft.text.length

@@ -53,6 +53,8 @@ import com.xtt.toolbox.ui.shelf.ShelfGroupDetailDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupNameDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupPickerDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupRow
+import com.xtt.toolbox.ui.editorial.EditorialWritingEntry
+import com.xtt.toolbox.ui.editorial.EditorialWritingShelfContent
 import com.xtt.toolbox.ui.theme.isModern
 import com.xtt.toolbox.ui.theme.xttDesign
 
@@ -106,6 +108,30 @@ fun WritingShelfScreen(
         }
     }
 
+    if (design.isModern) {
+        EditorialWritingShelfContent(
+            visibleBooks = visibleBooks,
+            visibleGroups = visibleGroups,
+            entries = entries.map { entry ->
+                when (entry) {
+                    is WritingEntry.GroupItem -> EditorialWritingEntry.GroupItem(entry.group, entry.books)
+                    is WritingEntry.BookItem -> EditorialWritingEntry.BookItem(entry.book)
+                }
+            },
+            coverPaths = coverPaths,
+            onCreateGroup = { createGroupVisible = true },
+            onOpenBook = onOpenBook,
+            onPickGroup = { groupPickerBook = it },
+            onClearGroup = { onAssignBookGroup(it, null) },
+            onToggleBookHidden = { onToggleBookHidden(it, !it.isHidden) },
+            onDeleteBook = { pendingDelete = it },
+            onOpenGroup = { openedGroup = it },
+            onRenameGroup = { renamingGroup = it },
+            onToggleGroupHidden = { onToggleGroupHidden(it, !it.isHidden) },
+            onDeleteGroup = { deletingGroup = it },
+            modifier = modifier,
+        )
+    } else {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -185,6 +211,7 @@ fun WritingShelfScreen(
                 )
             }
         }
+    }
     }
 
     pendingDelete?.let { book ->

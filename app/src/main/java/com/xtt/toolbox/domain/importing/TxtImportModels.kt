@@ -5,8 +5,6 @@ import com.xtt.toolbox.data.model.BookFormat
 import com.xtt.toolbox.domain.chapter.ChapterCandidate
 import com.xtt.toolbox.domain.content.ParsedMarkdown
 import com.xtt.toolbox.domain.content.ParsedEpub
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** 原始 TXT 文档读取结果；bytes 只在导入过程内使用，不写入数据库。 */
 data class TxtDocument(

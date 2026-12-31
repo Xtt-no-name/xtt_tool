@@ -1,9 +1,11 @@
 package com.xtt.toolbox.domain.writing
 
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.content.BookBlockType
 
 /**
  * TXT 导出投影：只读取已保存的 WritingDocument，不修改正文、章节或资源。
+ * 仅导出正文目录章节（排除作品相关资料章节）；
  * 图片不导出二进制，只在原锚点写入可读占位 [图片]；绝不写资源路径或 ID。
  * 空章节名不写作品名/占位标题；章节按 order 顺序拼接。
  */
@@ -11,7 +13,9 @@ object WritingTxtExport {
     private const val IMAGE_PLACEHOLDER = "[图片]"
 
     fun build(document: WritingDocument): String {
-        val chapters = document.document.chapters.sortedBy { it.order }
+        val allChapters = document.document.chapters.sortedBy { it.order }
+        val chapters = allChapters.filter { it.section == ChapterSection.BODY }
+        val lastDocumentChapterId = allChapters.lastOrNull()?.chapterId
         val assignedImageIds = mutableSetOf<String>()
         val sections = chapters.mapIndexedNotNull { index, chapter ->
             val raw = document.text.substring(
@@ -29,7 +33,8 @@ object WritingTxtExport {
             val withImages = insertImagePlaceholders(
                 document = document,
                 chapter = chapter,
-                isLastChapter = index == chapters.lastIndex,
+                isLastChapter = index == chapters.lastIndex &&
+                    chapter.chapterId == lastDocumentChapterId,
                 assignedImageIds = assignedImageIds,
                 bodyStart = bodyStart,
                 body = body,

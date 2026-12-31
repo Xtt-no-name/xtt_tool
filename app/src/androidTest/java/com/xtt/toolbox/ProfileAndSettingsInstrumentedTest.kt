@@ -106,17 +106,22 @@ class ProfileAndSettingsInstrumentedTest {
         val settings = AppSettingsStore(context)
         assertEquals(UiStyle.CLASSIC, settings.uiStyle.value)
         assertFalse(settings.uiStylePromptCompleted.value)
+        assertFalse(settings.cubeNavigationEnabled.value)
 
         settings.setUiStyle(UiStyle.MODERN)
         settings.markUiStylePromptCompleted()
+        settings.setCubeNavigationEnabled(true)
         val reopened = AppSettingsStore(context)
         assertEquals(UiStyle.MODERN, reopened.uiStyle.value)
         assertTrue(reopened.uiStylePromptCompleted.value)
+        assertTrue(reopened.cubeNavigationEnabled.value)
 
         reopened.setUiStyle(UiStyle.CLASSIC)
+        reopened.setCubeNavigationEnabled(false)
         val reopenedAgain = AppSettingsStore(context)
         assertEquals(UiStyle.CLASSIC, reopenedAgain.uiStyle.value)
         assertTrue(reopenedAgain.uiStylePromptCompleted.value)
+        assertFalse(reopenedAgain.cubeNavigationEnabled.value)
     }
 
     @Test

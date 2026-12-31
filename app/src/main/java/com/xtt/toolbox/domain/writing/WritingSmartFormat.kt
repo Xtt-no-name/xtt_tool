@@ -1,7 +1,6 @@
 package com.xtt.toolbox.domain.writing
 
 import com.xtt.toolbox.domain.content.BookBlockType
-import com.xtt.toolbox.domain.content.InlineSpan
 
 data class SmartFormatResult(
     val draft: WritingChapterDraft,

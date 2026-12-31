@@ -2,18 +2,22 @@ package com.xtt.toolbox.ui.writing
 
 import android.app.Application
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xtt.toolbox.data.AppContainerProvider
 import com.xtt.toolbox.data.importing.ImportedWritingImage
 import com.xtt.toolbox.data.importing.WritingImageCropSource
+import com.xtt.toolbox.data.importing.recycleLater
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.content.BookBlockType
 import com.xtt.toolbox.domain.content.ExtractedResource
 import com.xtt.toolbox.domain.writing.WritingChapterDraft
 import com.xtt.toolbox.domain.writing.WritingChapterEditor
 import com.xtt.toolbox.domain.writing.WritingChapterImage
+import com.xtt.toolbox.domain.writing.WritingDetail
 import com.xtt.toolbox.domain.writing.WritingDocument
+import com.xtt.toolbox.domain.writing.WritingEditorTab
+import com.xtt.toolbox.domain.writing.WritingEditorTabs
 import com.xtt.toolbox.domain.writing.WritingImageCropRect
 import com.xtt.toolbox.domain.writing.WritingParagraph
 import com.xtt.toolbox.domain.writing.WritingPunctuation
@@ -51,6 +55,8 @@ data class WritingEditorUiState(
     val chapterTitle: String = "",
     val draft: WritingChapterDraft? = null,
     val allChapters: List<Pair<String, String>> = emptyList(),
+    val openTabs: List<WritingEditorTab> = emptyList(),
+    val catalogDetail: WritingDetail? = null,
     val selectionStart: Int = 0,
     val selectionEnd: Int = 0,
     val wordCount: Int = 0,
@@ -61,8 +67,8 @@ data class WritingEditorUiState(
     val showFormatBar: Boolean = true,
     val showQuickBar: Boolean = true,
     val autoPairEnabled: Boolean = true,
+    val jumpToEndOnEnter: Boolean = false,
     val punctuation: List<String> = emptyList(),
-    val settingsMessage: String? = null,
     val imagePaths: Map<String, String> = emptyMap(),
     val lastInsertedImageId: String? = null,
     val imageCropSource: WritingImageCropSource? = null,
@@ -92,6 +98,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
             showFormatBar = preferences.getBoolean(KEY_SHOW_FORMAT_BAR, true),
             showQuickBar = preferences.getBoolean(KEY_SHOW_QUICK_BAR, true),
             autoPairEnabled = preferences.getBoolean(KEY_AUTO_PAIR, true),
+            jumpToEndOnEnter = preferences.getBoolean(KEY_JUMP_TO_END_ON_ENTER, false),
             punctuation = loadPunctuation(),
         ),
     )
@@ -114,6 +121,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
     private var baseDocument: WritingDocument? = null
     private var debounceJob: Job? = null
     private val saveMutex = Mutex()
+    private val catalogMutex = Mutex()
     private var editGeneration = 0L
     private var closing = false
     private var history = mutableListOf<HistoryEntry>()
@@ -128,79 +136,324 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         val autoCloseOffsets: Set<Int>,
     )
 
-    fun open(bookId: String, chapterId: String) {
+    fun open(bookId: String, chapterId: String, resetTabs: Boolean = true) {
         viewModelScope.launch {
-            debounceJob?.cancel()
-            debounceJob = null
-            if (_uiState.value.visible && baseDocument != null && _uiState.value.draft != null) {
-                if (!flush()) return@launch
-            }
-            closing = false
-            _uiState.update {
-                it.copy(
-                    visible = true,
-                    loading = true,
-                    bookId = bookId,
-                    chapterId = chapterId,
-                    message = null,
-                )
-            }
-            val detail = catalog.load(bookId).getOrElse { error ->
+            openInternal(bookId = bookId, chapterId = chapterId, resetTabs = resetTabs)
+        }
+    }
+
+    /** 在编辑器目录中选中章节：加入标签栏（已打开则激活）并无损切换。 */
+    fun openOrActivateTab(chapterId: String) {
+        val state = _uiState.value
+        val bookId = state.bookId ?: return
+        if (state.chapterId == chapterId && state.draft != null) {
+            val chapter = state.catalogDetail?.document?.document?.chapters
+                ?.firstOrNull { it.chapterId == chapterId }
+            if (chapter != null) {
                 _uiState.update {
-                    it.copy(loading = false, message = error.message ?: "作品加载失败")
+                    it.copy(
+                        openTabs = WritingEditorTabs.openOrActivate(
+                            it.openTabs,
+                            WritingEditorTabs.fromChapter(chapter),
+                        ),
+                    )
                 }
-                return@launch
             }
-            val draft = WritingChapterEditor.load(detail.document, chapterId)
-            if (draft == null) {
-                _uiState.update { it.copy(loading = false, message = "章节不存在") }
-                return@launch
+            return
+        }
+        viewModelScope.launch {
+            openInternal(bookId = bookId, chapterId = chapterId, resetTabs = false)
+        }
+    }
+
+    /** 点击顶部标签栏或浮窗中已打开的标签切换章节。 */
+    fun switchTab(chapterId: String) {
+        openOrActivateTab(chapterId)
+    }
+
+    /** 关闭标签页；若关闭当前激活页则先保存并切到相邻标签，仅剩最后一个标签时不关闭。 */
+    fun closeTab(chapterId: String) {
+        val state = _uiState.value
+        if (state.openTabs.size <= 1) return
+        val (remaining, nextActive) = WritingEditorTabs.closeTab(
+            tabs = state.openTabs,
+            activeChapterId = state.chapterId,
+            closingChapterId = chapterId,
+        )
+        if (remaining == state.openTabs) return
+        if (chapterId != state.chapterId) {
+            _uiState.update { it.copy(openTabs = remaining) }
+            return
+        }
+        val bookId = state.bookId ?: return
+        val targetChapterId = nextActive ?: return
+        viewModelScope.launch {
+            if (!flush()) return@launch
+            _uiState.update { it.copy(openTabs = remaining) }
+            openInternal(bookId = bookId, chapterId = targetChapterId, resetTabs = false)
+        }
+    }
+
+    /** 拖拽或操作调整顶部已打开标签的顺序。 */
+    fun moveTab(fromIndex: Int, toIndex: Int) {
+        _uiState.update { state ->
+            val moved = WritingEditorTabs.moveTab(state.openTabs, fromIndex, toIndex)
+            if (moved == state.openTabs) state else state.copy(openTabs = moved)
+        }
+    }
+
+    /** 打开编辑器目录面板前先保存草稿并刷新最新分卷/章节字数。 */
+    fun refreshCatalog() {
+        val bookId = _uiState.value.bookId ?: return
+        viewModelScope.launch {
+            catalogMutex.withLock {
+                flush()
+                val detail = catalog.load(bookId).getOrNull() ?: return@withLock
+                baseDocument = detail.document
+                _uiState.update { state ->
+                    val (syncedTabs, _) = WritingEditorTabs.syncWithChapters(
+                        tabs = state.openTabs,
+                        chapters = detail.document.document.chapters,
+                        activeChapterId = state.chapterId,
+                    )
+                    state.copy(
+                        catalogDetail = detail,
+                        openTabs = syncedTabs,
+                        allChapters = detail.document.document.chapters.map {
+                            it.chapterId to it.title
+                        },
+                    )
+                }
             }
-            baseDocument = detail.document
-            pendingImages.values.forEach { imageImportService.discard(it) }
-            pendingImages.clear()
-            val chapter = detail.document.document.chapters.first { it.chapterId == chapterId }
-            val initialDraft = if (!draft.text.contains('\n')) {
-                WritingChapterEditor.updateText(draft, draft.text + "\n")
-            } else {
-                draft
+        }
+    }
+
+    fun createVolumeInCatalog(title: String) {
+        runCatalogOperation { bookId -> catalog.createVolume(bookId, title) }
+    }
+
+    fun renameVolumeInCatalog(volumeId: String, title: String) {
+        runCatalogOperation { catalog.renameVolume(volumeId, title) }
+    }
+
+    fun deleteVolumeInCatalog(volumeId: String) {
+        runCatalogOperation { catalog.deleteVolume(volumeId) }
+    }
+
+    fun addChapterInCatalog(
+        title: String,
+        volumeId: String?,
+        section: ChapterSection = ChapterSection.BODY,
+        onCreated: (String) -> Unit = {},
+    ) {
+        val bookId = _uiState.value.bookId ?: return
+        viewModelScope.launch {
+            catalogMutex.withLock {
+                if (!flush()) return@withLock
+                val before = baseDocument?.document?.chapters?.map { it.chapterId }?.toSet()
+                    ?: emptySet()
+                val updated = catalog.addChapter(bookId, title, volumeId, section).getOrElse { error ->
+                    _uiState.update { it.copy(message = error.message ?: "新建章节失败") }
+                    return@withLock
+                }
+                baseDocument = updated.document
+                val newChapter = updated.document.document.chapters
+                    .firstOrNull { it.chapterId !in before }
+                _uiState.update { state ->
+                    val nextTabs = if (newChapter != null) {
+                        WritingEditorTabs.openOrActivate(
+                            state.openTabs,
+                            WritingEditorTabs.fromChapter(newChapter),
+                        )
+                    } else {
+                        state.openTabs
+                    }
+                    state.copy(
+                        catalogDetail = updated,
+                        openTabs = nextTabs,
+                        allChapters = updated.document.document.chapters.map {
+                            it.chapterId to it.title
+                        },
+                    )
+                }
+                if (newChapter != null) {
+                    openInternal(
+                        bookId = bookId,
+                        chapterId = newChapter.chapterId,
+                        resetTabs = false,
+                    )
+                    onCreated(newChapter.chapterId)
+                }
             }
-            val imagePaths = resolveImagePaths(detail.document, initialDraft)
-            val initialSelection = WritingChapterEditor.initialBodyOffset(initialDraft)
-            history = mutableListOf()
-            historyIndex = -1
-            autoCloseOffsets.clear()
-            pushHistory(initialDraft, initialSelection, initialSelection)
-            _uiState.update {
-                it.copy(
-                    visible = true,
-                    loading = false,
-                    bookId = bookId,
-                    chapterId = chapterId,
-                    bookTitle = detail.book.title,
-                    chapterTitle = chapter.title,
-                    draft = initialDraft,
-                    allChapters = detail.document.document.chapters.map {
-                        it.chapterId to it.title
-                    },
-                    selectionStart = initialSelection,
-                    selectionEnd = initialSelection,
-                    wordCount = WritingChapterEditor.wordCount(
-                        initialDraft,
-                        settingsStore.excludePunctuation.value,
-                    ),
-                    saveStatus = EditorSaveStatus.SAVED,
-                    canUndo = false,
-                    canRedo = false,
-                    message = null,
-                    findQuery = "",
-                    replaceQuery = "",
-                    findMatches = emptyList(),
-                    findIndex = 0,
-                    imagePaths = imagePaths,
-                    lastInsertedImageId = null,
+        }
+    }
+
+    fun renameChapterInCatalog(chapterId: String, title: String) {
+        runCatalogOperation(reloadActiveIfMatches = chapterId) { bookId ->
+            catalog.renameChapter(bookId, chapterId, title)
+        }
+    }
+
+    fun deleteChapterInCatalog(chapterId: String) {
+        runCatalogOperation(reloadActiveIfDeleted = chapterId) { bookId ->
+            catalog.deleteChapter(bookId, chapterId)
+        }
+    }
+
+    fun moveChapterInCatalog(chapterId: String, volumeId: String?) {
+        runCatalogOperation { bookId -> catalog.moveChapter(bookId, chapterId, volumeId) }
+    }
+
+    fun moveChapterUpInCatalog(chapterId: String) {
+        runCatalogOperation { bookId -> catalog.moveChapterUp(bookId, chapterId) }
+    }
+
+    fun moveChapterDownInCatalog(chapterId: String) {
+        runCatalogOperation { bookId -> catalog.moveChapterDown(bookId, chapterId) }
+    }
+
+    private fun runCatalogOperation(
+        reloadActiveIfMatches: String? = null,
+        reloadActiveIfDeleted: String? = null,
+        operation: suspend (String) -> Result<WritingDetail>,
+    ) {
+        val bookId = _uiState.value.bookId ?: return
+        viewModelScope.launch {
+            catalogMutex.withLock {
+                if (!flush()) return@withLock
+                val updated = operation(bookId).getOrElse { error ->
+                    _uiState.update { it.copy(message = error.message ?: "操作失败") }
+                    return@withLock
+                }
+                baseDocument = updated.document
+                val currentActive = _uiState.value.chapterId
+                val (syncedTabs, resolvedActive) = WritingEditorTabs.syncWithChapters(
+                    tabs = _uiState.value.openTabs,
+                    chapters = updated.document.document.chapters,
+                    activeChapterId = currentActive,
                 )
+                _uiState.update { state ->
+                    state.copy(
+                        catalogDetail = updated,
+                        openTabs = syncedTabs,
+                        allChapters = updated.document.document.chapters.map {
+                            it.chapterId to it.title
+                        },
+                    )
+                }
+                val needReloadTarget = when {
+                    reloadActiveIfDeleted != null && currentActive == reloadActiveIfDeleted ->
+                        resolvedActive
+
+                    reloadActiveIfMatches != null && currentActive == reloadActiveIfMatches ->
+                        currentActive
+
+                    else -> null
+                }
+                if (needReloadTarget != null) {
+                    openInternal(
+                        bookId = bookId,
+                        chapterId = needReloadTarget,
+                        resetTabs = false,
+                    )
+                }
             }
+        }
+    }
+
+    private suspend fun openInternal(
+        bookId: String,
+        chapterId: String,
+        resetTabs: Boolean,
+    ) {
+        debounceJob?.cancel()
+        debounceJob = null
+        if (_uiState.value.visible && baseDocument != null && _uiState.value.draft != null) {
+            if (!flush()) return
+        }
+        closing = false
+        val sameBook = _uiState.value.bookId == bookId
+        val keepExistingTabs = !resetTabs && sameBook
+        _uiState.update {
+            it.copy(
+                visible = true,
+                loading = true,
+                bookId = bookId,
+                chapterId = chapterId,
+                message = null,
+            )
+        }
+        val detail = catalog.load(bookId).getOrElse { error ->
+            _uiState.update {
+                it.copy(loading = false, message = error.message ?: "作品加载失败")
+            }
+            return
+        }
+        val draft = WritingChapterEditor.load(detail.document, chapterId)
+        if (draft == null) {
+            _uiState.update { it.copy(loading = false, message = "章节不存在") }
+            return
+        }
+        baseDocument = detail.document
+        pendingImages.values.forEach { imageImportService.discard(it) }
+        pendingImages.clear()
+        val chapter = detail.document.document.chapters.first { it.chapterId == chapterId }
+        val initialDraft = if (!draft.text.contains('\n')) {
+            WritingChapterEditor.updateText(draft, draft.text + "\n")
+        } else {
+            draft
+        }
+        val imagePaths = resolveImagePaths(detail.document, initialDraft)
+        val initialSelection = WritingChapterEditor.initialBodyOffset(
+            draft = initialDraft,
+            jumpToEnd = _uiState.value.jumpToEndOnEnter,
+        )
+        history = mutableListOf()
+        historyIndex = -1
+        autoCloseOffsets.clear()
+        pushHistory(initialDraft, initialSelection, initialSelection)
+        val openedTab = WritingEditorTabs.fromChapter(chapter)
+        val nextTabs = if (keepExistingTabs) {
+            val (synced, _) = WritingEditorTabs.syncWithChapters(
+                tabs = _uiState.value.openTabs,
+                chapters = detail.document.document.chapters,
+                activeChapterId = chapterId,
+            )
+            WritingEditorTabs.openOrActivate(synced, openedTab)
+        } else {
+            listOf(openedTab)
+        }
+        _uiState.update {
+            it.copy(
+                visible = true,
+                loading = false,
+                bookId = bookId,
+                chapterId = chapterId,
+                bookTitle = detail.book.title,
+                chapterTitle = chapter.title,
+                draft = initialDraft,
+                allChapters = detail.document.document.chapters.map {
+                    it.chapterId to it.title
+                },
+                openTabs = nextTabs,
+                catalogDetail = detail,
+                selectionStart = initialSelection,
+                selectionEnd = initialSelection,
+                wordCount = WritingChapterEditor.wordCount(
+                    initialDraft,
+                    settingsStore.excludePunctuation.value,
+                ),
+                saveStatus = EditorSaveStatus.SAVED,
+                canUndo = false,
+                canRedo = false,
+                message = null,
+                findQuery = "",
+                replaceQuery = "",
+                findMatches = emptyList(),
+                findIndex = 0,
+                imagePaths = imagePaths,
+                lastInsertedImageId = null,
+            )
         }
     }
 
@@ -395,19 +648,6 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         applyDraft(updated, start + value.length, start + value.length, offsets)
     }
 
-    fun importImage(uri: String) {
-        val bookId = _uiState.value.bookId ?: return
-        viewModelScope.launch {
-            val imported = imageImportService.import(bookId, uri).getOrElse { error ->
-                _uiState.update {
-                    it.copy(message = error.message ?: "图片导入失败")
-                }
-                return@launch
-            }
-            insertImportedImage(imported)
-        }
-    }
-
     /** 先读取可裁剪源图；用户确认后才写入内部资源，取消不会复制原图。 */
     fun prepareImageCrop(uri: String) {
         val state = _uiState.value
@@ -420,7 +660,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
                     _uiState.update {
                         it.copy(imageCropSource = source, imageCropBusy = false)
                     }
-                    releaseCropSource(previous?.takeIf { it !== source })
+                    previous?.takeIf { it !== source }.recycleLater(viewModelScope)
                 },
                 onFailure = { error ->
                     _uiState.update {
@@ -437,7 +677,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
     fun cancelImageCrop() {
         val source = _uiState.value.imageCropSource
         _uiState.update { it.copy(imageCropSource = null, imageCropBusy = false) }
-        releaseCropSource(source)
+        source.recycleLater(viewModelScope)
     }
 
     fun confirmImageCrop(rect: WritingImageCropRect) {
@@ -471,18 +711,16 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
             }
             insertImportedImage(imported)
             _uiState.update { it.copy(imageCropSource = null, imageCropBusy = false) }
-            releaseCropSource(source)
+            source.recycleLater(viewModelScope)
         }
     }
 
-    /**
-     * 只释放未交给 UI 绘制的源图。preview 可能仍被 Dialog 或 RenderThread 引用，
-     * 同步回收会触发 "trying to use a recycled bitmap"，因此交由 GC 安全回收。
-     */
-    private fun releaseCropSource(source: WritingImageCropSource?) {
-        if (source == null) return
-        val bitmap = source.source
-        if (bitmap !== source.preview && !bitmap.isRecycled) bitmap.recycle()
+    override fun onCleared() {
+        debounceJob?.cancel()
+        _uiState.value.imageCropSource?.recycle()
+        pendingImages.values.forEach { imageImportService.discard(it) }
+        pendingImages.clear()
+        super.onCleared()
     }
 
     private fun insertImportedImage(imported: ImportedWritingImage) {
@@ -537,7 +775,12 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         }
         val cursor = selectionStart.coerceIn(0, title.length)
         applyDraft(updated, cursor, selectionEnd.coerceIn(cursor, title.length))
-        _uiState.update { it.copy(chapterTitle = title) }
+        _uiState.update {
+            it.copy(
+                chapterTitle = title,
+                openTabs = WritingEditorTabs.updateTitle(it.openTabs, draft.chapterId, title),
+            )
+        }
     }
 
     fun deleteImage(blockId: String) {
@@ -775,16 +1018,6 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun switchChapter(chapterId: String) {
-        val bookId = _uiState.value.bookId ?: return
-        viewModelScope.launch {
-            val ok = flush()
-            if (!ok) return@launch
-            closeEditorInternal()
-            open(bookId, chapterId)
-        }
-    }
-
     fun requestPreview() {
         viewModelScope.launch {
             if (!flush()) return@launch
@@ -817,20 +1050,19 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(autoPairEnabled = enabled) }
     }
 
+    fun setJumpToEndOnEnter(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_JUMP_TO_END_ON_ENTER, enabled).apply()
+        _uiState.update { it.copy(jumpToEndOnEnter = enabled) }
+    }
+
     fun addPunctuation(value: String) {
         val normalized = value.trim()
-        if (normalized.isEmpty()) {
-            _uiState.update { it.copy(settingsMessage = "标点不能为空") }
-            return
-        }
+        if (normalized.isEmpty()) return
         val current = _uiState.value.punctuation
-        if (current.contains(normalized)) {
-            _uiState.update { it.copy(settingsMessage = "该标点已存在") }
-            return
-        }
+        if (current.contains(normalized)) return
         val updated = current + normalized
         savePunctuation(updated)
-        _uiState.update { it.copy(punctuation = updated, settingsMessage = null) }
+        _uiState.update { it.copy(punctuation = updated) }
     }
 
     fun removePunctuation(index: Int) {
@@ -838,7 +1070,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         if (index !in current.indices) return
         val updated = current.toMutableList().apply { removeAt(index) }
         savePunctuation(updated)
-        _uiState.update { it.copy(punctuation = updated, settingsMessage = null) }
+        _uiState.update { it.copy(punctuation = updated) }
     }
 
     fun movePunctuation(index: Int, delta: Int) {
@@ -849,17 +1081,13 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         val item = updated.removeAt(index)
         updated.add(target, item)
         savePunctuation(updated)
-        _uiState.update { it.copy(punctuation = updated, settingsMessage = null) }
+        _uiState.update { it.copy(punctuation = updated) }
     }
 
     fun resetPunctuation() {
         val updated = WritingPunctuation.DEFAULT_PUNCTUATION.toList()
         savePunctuation(updated)
-        _uiState.update { it.copy(punctuation = updated, settingsMessage = null) }
-    }
-
-    fun consumeSettingsMessage() {
-        _uiState.update { it.copy(settingsMessage = null) }
+        _uiState.update { it.copy(punctuation = updated) }
     }
 
     private fun loadPunctuation(): List<String> {
@@ -928,6 +1156,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
                 showFormatBar = it.showFormatBar,
                 showQuickBar = it.showQuickBar,
                 autoPairEnabled = it.autoPairEnabled,
+                jumpToEndOnEnter = it.jumpToEndOnEnter,
                 punctuation = it.punctuation,
             )
         }
@@ -1036,9 +1265,16 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
                     it.chapterId == draft.chapterId
                 }
                 _uiState.update {
+                    val resolvedTitle = chapter?.title ?: it.chapterTitle
                     it.copy(
                         bookTitle = result.document.book.title,
-                        chapterTitle = chapter?.title ?: it.chapterTitle,
+                        chapterTitle = resolvedTitle,
+                        openTabs = WritingEditorTabs.updateTitle(
+                            it.openTabs,
+                            draft.chapterId,
+                            resolvedTitle,
+                        ),
+                        catalogDetail = it.catalogDetail?.copy(document = result.document),
                         saveStatus = if (currentDraft == draft) {
                             EditorSaveStatus.SAVED
                         } else {
@@ -1146,6 +1382,7 @@ class WritingEditorViewModel(application: Application) : AndroidViewModel(applic
         const val KEY_SHOW_FORMAT_BAR = "show_format_bar"
         const val KEY_SHOW_QUICK_BAR = "show_quick_bar"
         const val KEY_AUTO_PAIR = "auto_pair_punctuation"
+        const val KEY_JUMP_TO_END_ON_ENTER = "jump_to_end_on_enter"
         const val KEY_PUNCTUATION = "quick_punctuation"
     }
 }

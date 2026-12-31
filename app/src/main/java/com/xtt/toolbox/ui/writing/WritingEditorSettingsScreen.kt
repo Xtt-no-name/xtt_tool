@@ -47,12 +47,14 @@ fun WritingEditorSettingsScreen(
     showFormatBar: Boolean,
     showQuickBar: Boolean,
     autoPairEnabled: Boolean,
+    jumpToEndOnEnter: Boolean,
     excludePunctuation: Boolean,
     punctuation: List<String>,
     onBack: () -> Unit,
     onShowFormatBarChange: (Boolean) -> Unit,
     onShowQuickBarChange: (Boolean) -> Unit,
     onAutoPairChange: (Boolean) -> Unit,
+    onJumpToEndOnEnterChange: (Boolean) -> Unit,
     onExcludePunctuationChange: (Boolean) -> Unit,
     onAddPunctuation: (String) -> Unit,
     onRemovePunctuation: (Int) -> Unit,
@@ -125,6 +127,12 @@ fun WritingEditorSettingsScreen(
                             description = "输入左侧标点后自动添加右侧标点；再次输入右侧标点会跳过已有闭合标点。",
                             checked = autoPairEnabled,
                             onCheckedChange = onAutoPairChange,
+                        )
+                        SettingSwitchRow(
+                            title = "进入章节自动定位到末尾",
+                            description = "开启后，每次进入或切换写作章节时，自动将光标和视图定位到正文末尾。",
+                            checked = jumpToEndOnEnter,
+                            onCheckedChange = onJumpToEndOnEnterChange,
                         )
                         SettingSwitchRow(
                             title = "字数统计不计标点符号",

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,7 +37,7 @@ import com.xtt.toolbox.data.settings.UiStyle
 import com.xtt.toolbox.ui.theme.isModern
 import com.xtt.toolbox.ui.theme.xttDesign
 
-/** 现代风格分段选择：高对比黑白反色滑块，选中项以主色实底突出。 */
+/** 极简黑白柔和分段选择：无外框灰槽 + 柔和选中滑块，深浅双模式均不刺眼。 */
 @Composable
 fun <T> ModernSegmentedControl(
     options: List<Pair<T, String>>,
@@ -47,12 +46,26 @@ fun <T> ModernSegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val design = MaterialTheme.xttDesign
-    val trackColor = design.segmentedTrackColor
-        .takeIf { it != Color.Transparent }
-        ?: MaterialTheme.colorScheme.surfaceVariant
+    val containerRadius = if (design.isModern) 6.dp else 14.dp
+    val itemRadius = if (design.isModern) 4.dp else 10.dp
+    val trackColor = MaterialTheme.colorScheme.surfaceVariant
+    val selectedColor = if (design.isModern) {
+        if (design.isDark) {
+            MaterialTheme.colorScheme.surfaceContainerHighest
+        } else {
+            MaterialTheme.colorScheme.surface
+        }
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
+    val selectedTextColor = if (design.isModern) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onPrimary
+    }
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(containerRadius),
         color = trackColor,
     ) {
         Row(
@@ -64,23 +77,19 @@ fun <T> ModernSegmentedControl(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(itemRadius))
                         .clickable(role = Role.Tab) { onSelect(value) }
                         .semantics { this.selected = isSelected },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        Color.Transparent
-                    },
+                    shape = RoundedCornerShape(itemRadius),
+                    color = if (isSelected) selectedColor else Color.Transparent,
                 ) {
                     Text(
                         text = label,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
+                            selectedTextColor
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -94,26 +103,34 @@ fun <T> ModernSegmentedControl(
     }
 }
 
-/** 现代风格细进度条：圆角胶囊轨道与填充条，无动画抖动。 */
+/** 极细直线进度条：现代风格使用锐利直线，经典风格保持圆润轨道。 */
 @Composable
 fun ModernProgressBar(
     progress: Float,
     modifier: Modifier = Modifier,
-    height: Dp = 3.dp,
+    height: Dp = 2.dp,
 ) {
     val clamped = progress.coerceIn(0f, 1f)
+    val design = MaterialTheme.xttDesign
+    val shape = if (design.isModern) RoundedCornerShape(0.dp) else RoundedCornerShape(50)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .clip(shape)
+            .background(
+                if (design.isModern) {
+                    MaterialTheme.colorScheme.outlineVariant
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant
+                },
+            ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(clamped)
                 .fillMaxHeight()
-                .clip(CircleShape)
+                .clip(shape)
                 .background(MaterialTheme.colorScheme.primary),
         )
     }
@@ -131,15 +148,16 @@ fun UiStylePreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val design = MaterialTheme.xttDesign
+    val corner = if (design.isModern) 2.dp else design.cardCornerRadius
     Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(design.cardCornerRadius))
+            .clip(RoundedCornerShape(corner))
             .clickable(role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected },
-        shape = RoundedCornerShape(design.cardCornerRadius),
+        shape = RoundedCornerShape(corner),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
-            width = if (selected) 1.75.dp else 1.dp,
+            width = if (selected) 1.5.dp else 0.75.dp,
             color = if (selected) {
                 MaterialTheme.colorScheme.primary
             } else {
@@ -162,14 +180,18 @@ fun UiStylePreviewCard(
                 if (badge != null) {
                     Spacer(Modifier.width(6.dp))
                     Surface(
-                        shape = RoundedCornerShape(50),
+                        shape = if (design.isModern) {
+                            RoundedCornerShape(4.dp)
+                        } else {
+                            RoundedCornerShape(50)
+                        },
                         color = if (design.isModern) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.surfaceContainerHigh
                         } else {
                             MaterialTheme.colorScheme.primaryContainer
                         },
                         contentColor = if (design.isModern) {
-                            MaterialTheme.colorScheme.onPrimary
+                            MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onPrimaryContainer
                         },
@@ -196,7 +218,7 @@ fun UiStylePreviewCard(
     }
 }
 
-/** 72.dp 微型界面缩略图，直观展示两种风格的画布、卡片与底栏差异。 */
+/** 76.dp 微型界面缩略图，直观展示杂志刊物风极简黑白与经典风格的版式差异。 */
 @Composable
 fun UiStyleMiniPreview(
     style: UiStyle,
@@ -224,8 +246,8 @@ private fun ClassicMiniPreview(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(76.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(canvas),
     ) {
         Box(
@@ -245,7 +267,7 @@ private fun ClassicMiniPreview(
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(30.dp)
+                        .height(32.dp)
                         .clip(cardShape)
                         .background(cardColor)
                         .border(1.dp, cardBorder, cardShape),
@@ -282,113 +304,103 @@ private fun ClassicMiniPreview(
     }
 }
 
+/** 瑞士刊物风缩略图：柔和纸面/柔墨画布、刊头细线、无框双列书封陈列与贴底极细索引栏。 */
 @Composable
 private fun ModernMiniPreview(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val canvas = if (isDark) Color(0xFF090A0D) else Color(0xFFF4F5F7)
-    val inkColor = if (isDark) Color(0xFFF5F7FA) else Color(0xFF101216)
-    val cardColor = if (isDark) Color(0xFF12141A) else Color(0xFFFFFFFF)
-    val cardBorder = if (isDark) Color(0xFF252A36) else Color(0xFFE1E4EB)
-    val mutedColor = if (isDark) Color(0xFF3A4150) else Color(0xFFC9CED8)
+    val canvas = if (isDark) Color(0xFF0C0C0E) else Color(0xFFFCFCFA)
+    val ink = if (isDark) Color(0xFFE2E2DE) else Color(0xFF1C1C1E)
+    val tint = if (isDark) Color(0xFF1B1B20) else Color(0xFFF1F1ED)
+    val line = if (isDark) Color(0xFF25252B) else Color(0xFFE2E2DD)
+    val muted = if (isDark) Color(0xFF6A6A72) else Color(0xFFA0A0A6)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(canvas),
+            .height(76.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(canvas)
+            .border(0.75.dp, line, RoundedCornerShape(4.dp)),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 9.dp, end = 9.dp, top = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .width(48.dp)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(inkColor),
-            )
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(inkColor),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .padding(horizontal = 9.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            repeat(2) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(cardColor)
-                        .border(0.75.dp, cardBorder, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 5.dp, vertical = 5.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Box(
-                        Modifier
-                            .width(14.dp)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(mutedColor),
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxWidth(0.8f)
-                            .height(2.5.dp)
-                            .clip(CircleShape)
-                            .background(inkColor),
-                    )
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .width(34.dp)
+                        .height(5.dp)
+                        .background(ink),
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .border(0.75.dp, muted, RoundedCornerShape(1.5.dp)),
+                )
+            }
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(line))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                repeat(2) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(26.dp)
+                                .background(tint)
+                                .border(0.5.dp, line),
+                        )
+                        Box(Modifier.fillMaxWidth(0.7f).height(2.5.dp).background(ink))
+                    }
                 }
             }
         }
-        Row(
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 4.dp)
-                .width(76.dp)
-                .height(14.dp)
-                .clip(RoundedCornerShape(50))
-                .background(cardColor)
-                .border(0.75.dp, cardBorder, RoundedCornerShape(50))
-                .padding(horizontal = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxWidth(),
         ) {
-            Box(
-                Modifier
-                    .width(26.dp)
-                    .fillMaxHeight()
-                    .padding(vertical = 2.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(inkColor),
-            )
-            Spacer(Modifier.weight(1f))
-            Box(
-                Modifier
-                    .size(3.5.dp)
-                    .clip(CircleShape)
-                    .background(mutedColor),
-            )
-            Spacer(Modifier.width(4.dp))
-            Box(
-                Modifier
-                    .size(3.5.dp)
-                    .clip(CircleShape)
-                    .background(mutedColor),
-            )
+            Box(Modifier.fillMaxWidth().height(0.75.dp).background(line))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth(0.6f)
+                            .height(1.5.dp)
+                            .background(ink),
+                    )
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .width(12.dp)
+                            .height(2.dp)
+                            .background(ink),
+                    )
+                }
+                repeat(2) {
+                    Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.width(10.dp).height(2.dp).background(muted))
+                    }
+                }
+            }
         }
     }
 }

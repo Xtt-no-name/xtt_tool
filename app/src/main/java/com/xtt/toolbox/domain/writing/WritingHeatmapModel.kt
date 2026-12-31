@@ -2,7 +2,6 @@ package com.xtt.toolbox.domain.writing
 
 import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
 import java.util.Locale
 
 /** 热力图最近 84 天的纯数据；日期按旧到新连续排列，不插入星期占位。 */

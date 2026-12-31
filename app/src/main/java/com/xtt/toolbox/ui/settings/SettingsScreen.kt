@@ -31,6 +31,7 @@ import com.xtt.toolbox.ui.components.AppSectionCard
 import com.xtt.toolbox.ui.components.ModernSegmentedControl
 import com.xtt.toolbox.ui.components.SectionHeader
 import com.xtt.toolbox.ui.components.UiStylePreviewCard
+import com.xtt.toolbox.ui.editorial.EditorialSettingsContent
 import com.xtt.toolbox.ui.theme.isModern
 import com.xtt.toolbox.ui.theme.xttDesign
 
@@ -44,11 +45,31 @@ fun SettingsScreen(
     onSearchHistoryEnabledChange: (Boolean) -> Unit,
     showHiddenContent: Boolean = true,
     onShowHiddenContentChange: (Boolean) -> Unit = {},
+    cubeNavigationEnabled: Boolean = false,
+    onCubeNavigationEnabledChange: (Boolean) -> Unit = {},
     uiStyle: UiStyle = UiStyle.CLASSIC,
     onUiStyleChange: (UiStyle) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val design = MaterialTheme.xttDesign
+    if (design.isModern) {
+        EditorialSettingsContent(
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange,
+            readerSettings = readerSettings,
+            onReaderSettingsChange = onReaderSettingsChange,
+            searchHistoryEnabled = searchHistoryEnabled,
+            onSearchHistoryEnabledChange = onSearchHistoryEnabledChange,
+            showHiddenContent = showHiddenContent,
+            onShowHiddenContentChange = onShowHiddenContentChange,
+            cubeNavigationEnabled = cubeNavigationEnabled,
+            onCubeNavigationEnabledChange = onCubeNavigationEnabledChange,
+            uiStyle = uiStyle,
+            onUiStyleChange = onUiStyleChange,
+            modifier = modifier,
+        )
+        return
+    }
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -131,6 +152,40 @@ fun SettingsScreen(
                         ThemeChoice("跟随系统", ThemeMode.SYSTEM, themeMode, onThemeModeChange)
                         ThemeChoice("浅色模式", ThemeMode.LIGHT, themeMode, onThemeModeChange)
                         ThemeChoice("深色模式", ThemeMode.DARK, themeMode, onThemeModeChange)
+                    }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionHeader(title = "交互导航")
+                AppSectionCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "3D 立体切页导航",
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                text = "开启后，主界面以四面长方体 3D 旋转切换并隐藏底部导航栏；关闭时使用普通左右滑动并显示底部导航栏。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = cubeNavigationEnabled,
+                            onCheckedChange = onCubeNavigationEnabledChange,
+                            colors = if (design.isModern) {
+                                modernSwitchColors()
+                            } else {
+                                SwitchDefaults.colors()
+                            },
+                        )
                     }
                 }
             }

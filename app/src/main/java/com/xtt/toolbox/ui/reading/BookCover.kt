@@ -20,7 +20,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -86,7 +85,7 @@ fun BookCover(
     }
 }
 
-/** 现代风封面：冷调黑白纸感画布、左侧极细书脊线与瑞士极简描边。 */
+/** 瑞士刊物风封面：锐利 2dp 边角、纸面纯色底、左侧双装订书脊细线与克制描边。 */
 @Composable
 private fun ModernBookCover(
     bitmap: Bitmap?,
@@ -94,28 +93,20 @@ private fun ModernBookCover(
     isDark: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(2.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .then(
+            .background(
                 if (bitmap == null) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            colors = if (isDark) {
-                                listOf(Color(0xFF1D2029), Color(0xFF14171F))
-                            } else {
-                                listOf(Color(0xFFF0F2F5), Color(0xFFE4E7EE))
-                            },
-                        ),
-                    )
+                    if (isDark) Color(0xFF141414) else Color(0xFFF3F3F0)
                 } else {
-                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    MaterialTheme.colorScheme.surfaceVariant
                 },
             )
             .border(
                 width = 0.75.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.outlineVariant,
                 shape = shape,
             ),
         contentAlignment = Alignment.Center,
@@ -128,23 +119,38 @@ private fun ModernBookCover(
                 contentScale = ContentScale.Crop,
             )
         } else {
+            // 左侧出版物双装订脊线
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(start = 7.dp)
+                    .padding(start = 6.dp)
                     .fillMaxHeight()
-                    .width(3.dp)
+                    .width(1.dp)
                     .background(
                         if (isDark) {
-                            Color(0xFFF5F7FA).copy(alpha = 0.16f)
+                            Color(0xFFFAFAFA).copy(alpha = 0.22f)
                         } else {
-                            Color(0xFF101216).copy(alpha = 0.14f)
+                            Color(0xFF0A0A0A).copy(alpha = 0.18f)
+                        },
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 9.dp)
+                    .fillMaxHeight()
+                    .width(0.5.dp)
+                    .background(
+                        if (isDark) {
+                            Color(0xFFFAFAFA).copy(alpha = 0.12f)
+                        } else {
+                            Color(0xFF0A0A0A).copy(alpha = 0.1f)
                         },
                     ),
             )
             BookIcon(
                 modifier = Modifier.size(iconSize),
-                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
             )
         }
     }

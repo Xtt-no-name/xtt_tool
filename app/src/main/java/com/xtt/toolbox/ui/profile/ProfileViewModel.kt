@@ -1,16 +1,20 @@
 package com.xtt.toolbox.ui.profile
 
 import android.app.Application
-import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xtt.toolbox.data.AppContainerProvider
+import com.xtt.toolbox.data.importing.WritingImageCropSource
+import com.xtt.toolbox.data.importing.recycleLater
 import com.xtt.toolbox.data.profile.AvatarCrop
 import com.xtt.toolbox.data.profile.ProfileRules
+import com.xtt.toolbox.domain.writing.WritingImageCropRect
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 data class ProfileUiState(
@@ -19,13 +23,15 @@ data class ProfileUiState(
     val avatarVersion: Long = 0,
     val message: String? = null,
     val busy: Boolean = false,
-    val cropBitmap: Bitmap? = null,
+    val cropSource: WritingImageCropSource? = null,
 ) {
     val avatarFile: File? get() = avatarPath?.let(::File)
 }
 
 class ProfileViewModel(application: Application) : AndroidViewModel(application) {
-    private val store = AppContainerProvider.get(application).profileStore
+    private val container = AppContainerProvider.get(application)
+    private val store = container.profileStore
+    private val imageImportService = container.writingImageImportService
     private val _uiState = MutableStateFlow(ProfileUiState())
     val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
 
@@ -39,6 +45,7 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
             nickname = profile.nickname,
             avatarPath = profile.avatarFile?.absolutePath,
             avatarVersion = System.currentTimeMillis(),
+            cropSource = _uiState.value.cropSource,
         )
     }
 
@@ -58,16 +65,19 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    /** 复用统一源图加载逻辑：完整展示原图，不再预先裁切为正方形。 */
     fun updateAvatar(uri: String) {
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(busy = true)
-            store.loadEditableAvatar(uri).fold(
-                onSuccess = { bitmap ->
+            _uiState.value = _uiState.value.copy(busy = true, message = null)
+            imageImportService.loadCropSource(uri).fold(
+                onSuccess = { source ->
+                    val previous = _uiState.value.cropSource
                     _uiState.value = _uiState.value.copy(
                         busy = false,
-                        cropBitmap = bitmap,
+                        cropSource = source,
                         message = null,
                     )
+                    previous?.takeIf { it !== source }.recycleLater(viewModelScope)
                 },
                 onFailure = { error ->
                     _uiState.value = _uiState.value.copy(
@@ -80,20 +90,21 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun cancelAvatarCrop() {
-        _uiState.value = _uiState.value.copy(cropBitmap = null)
+        val source = _uiState.value.cropSource
+        _uiState.value = _uiState.value.copy(cropSource = null, busy = false)
+        source.recycleLater(viewModelScope)
     }
 
-    fun confirmAvatarCrop(
-        zoom: Float,
-        offsetX: Float,
-        offsetY: Float,
-        viewportPx: Float,
-    ) {
-        val source = _uiState.value.cropBitmap ?: return
+    fun confirmAvatarCrop(rect: WritingImageCropRect) {
+        val state = _uiState.value
+        if (state.busy) return
+        val source = state.cropSource ?: return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(busy = true)
             val cropped = runCatching {
-                AvatarCrop.crop(source, zoom, offsetX, offsetY, viewportPx)
+                withContext(Dispatchers.Default) {
+                    imageImportService.cropToSquareBitmap(source, rect, AvatarCrop.OUTPUT_SIZE)
+                }
             }.getOrElse { error ->
                 _uiState.value = _uiState.value.copy(
                     busy = false,
@@ -108,9 +119,10 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
                         avatarPath = file.absolutePath,
                         avatarVersion = System.currentTimeMillis(),
                         busy = false,
-                        cropBitmap = null,
+                        cropSource = null,
                         message = "头像已更新",
                     )
+                    source.recycleLater(viewModelScope)
                 },
                 onFailure = { error ->
                     if (!cropped.isRecycled) cropped.recycle()
@@ -134,5 +146,10 @@ class ProfileViewModel(application: Application) : AndroidViewModel(application)
 
     fun consumeMessage() {
         _uiState.value = _uiState.value.copy(message = null)
+    }
+
+    override fun onCleared() {
+        _uiState.value.cropSource?.recycle()
+        super.onCleared()
     }
 }

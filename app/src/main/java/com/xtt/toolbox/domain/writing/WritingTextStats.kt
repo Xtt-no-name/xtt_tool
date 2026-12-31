@@ -1,5 +1,6 @@
 package com.xtt.toolbox.domain.writing
 
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.content.BookBlockType
 
 /** 轻量字数统计：UTF-16 文本按 Unicode code point 计数，排除空白/控制字符。 */
@@ -39,10 +40,13 @@ object WritingTextStats {
             }
     }
 
+    /** 作品总字数仅统计正文目录章节，不包含作品相关资料章节。 */
     fun totalCount(document: WritingDocument, excludePunctuation: Boolean = false): Int =
-        document.document.chapters.sumOf {
-            chapterCount(document, it.chapterId, excludePunctuation)
-        }
+        document.document.chapters
+            .filter { it.section == ChapterSection.BODY }
+            .sumOf {
+                chapterCount(document, it.chapterId, excludePunctuation)
+            }
 
     fun chapterCounts(
         document: WritingDocument,

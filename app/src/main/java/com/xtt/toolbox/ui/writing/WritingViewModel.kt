@@ -1,12 +1,17 @@
 package com.xtt.toolbox.ui.writing
 
 import android.app.Application
+import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.xtt.toolbox.data.AppContainerProvider
+import com.xtt.toolbox.data.importing.WritingImageCropSource
+import com.xtt.toolbox.data.importing.recycleLater
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.writing.WritingDetail
 import com.xtt.toolbox.domain.writing.WritingDocumentConflictException
+import com.xtt.toolbox.domain.writing.WritingImageCropRect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,6 +28,8 @@ data class WritingUiState(
     val busy: Boolean = false,
     val message: String? = null,
     val pendingChapterId: String? = null,
+    val coverCropSource: WritingImageCropSource? = null,
+    val coverCropBusy: Boolean = false,
 )
 
 class WritingViewModel(application: Application) : AndroidViewModel(application) {
@@ -30,9 +37,14 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     private val catalog = container.writingCatalogService
     private val library = container.writingLibraryService
     private val importService = container.writingImportService
+    private val imageImportService = container.writingImageImportService
     private val coverService = container.writingCoverService
     private val repository = container.repository
     private val contentResolver = application.contentResolver
+    private val relatedInitPrefs = application.getSharedPreferences(
+        PREFS_RELATED_INIT,
+        Context.MODE_PRIVATE,
+    )
 
     private val _uiState = MutableStateFlow(WritingUiState())
     val uiState: StateFlow<WritingUiState> = _uiState.asStateFlow()
@@ -42,7 +54,8 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     fun open(bookId: String) {
         val session = ++detailSessionVersion
         runOperation {
-            val detail = catalog.load(bookId).getOrThrow()
+            val loaded = catalog.load(bookId).getOrThrow()
+            val detail = ensureRelatedInitialized(loaded)
             if (session != detailSessionVersion) return@runOperation
             _uiState.update { it.copy(detail = detail, loading = false) }
             // 写作书架与阅读书架共用 lastOpenedAt 的历史活动排序。
@@ -58,13 +71,16 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
 
     fun closeDetail() {
         detailSessionVersion++
+        val crop = _uiState.value.coverCropSource
         _uiState.value = WritingUiState()
+        crop.recycleLater(viewModelScope)
     }
 
     fun createBlank(title: String) {
         val session = ++detailSessionVersion
         runOperation(busy = true) {
-            val detail = catalog.createBlank(title).getOrThrow()
+            val created = catalog.createBlank(title).getOrThrow()
+            val detail = ensureRelatedInitialized(created)
             if (session != detailSessionVersion) return@runOperation
             _uiState.update { it.copy(detail = detail) }
         }
@@ -73,7 +89,8 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     fun importExternal(uri: Uri) {
         val session = ++detailSessionVersion
         runOperation(busy = true) {
-            val detail = importService.import(uri.toString()).getOrThrow()
+            val imported = importService.import(uri.toString()).getOrThrow()
+            val detail = ensureRelatedInitialized(imported)
             if (session != detailSessionVersion) return@runOperation
             _uiState.update {
                 it.copy(detail = detail, message = "导入完成：${detail.book.title}")
@@ -84,7 +101,8 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     fun moveFromReading(bookId: String) {
         val session = ++detailSessionVersion
         runOperation(busy = true) {
-            val detail = library.moveToWriting(bookId).getOrThrow()
+            val moved = library.moveToWriting(bookId).getOrThrow()
+            val detail = ensureRelatedInitialized(moved)
             if (session != detailSessionVersion) return@runOperation
             _uiState.update {
                 it.copy(detail = detail, message = "已转入写作书架")
@@ -95,7 +113,8 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
     fun copyFromReading(bookId: String) {
         val session = ++detailSessionVersion
         runOperation(busy = true) {
-            val detail = library.copyToWriting(bookId).getOrThrow()
+            val copied = library.copyToWriting(bookId).getOrThrow()
+            val detail = ensureRelatedInitialized(copied)
             if (session != detailSessionVersion) return@runOperation
             _uiState.update {
                 it.copy(detail = detail, message = "已创建可编辑副本")
@@ -121,16 +140,30 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun addChapter(title: String, volumeId: String?) {
+    fun addChapter(
+        title: String,
+        volumeId: String?,
+        section: ChapterSection = ChapterSection.BODY,
+    ) {
         val session = detailSessionVersion
         if (_uiState.value.detail == null) return
         runOperation(busy = true) {
             operationMutex.withLock {
                 if (session != detailSessionVersion) return@withLock
                 val currentDetail = _uiState.value.detail ?: return@withLock
-                val updated = catalog.addChapter(currentDetail.book.bookId, title, volumeId).getOrThrow()
+                val existingIds = currentDetail.document.document.chapters
+                    .map { it.chapterId }
+                    .toSet()
+                val updated = catalog.addChapter(
+                    bookId = currentDetail.book.bookId,
+                    title = title,
+                    volumeId = volumeId,
+                    section = section,
+                ).getOrThrow()
                 if (session != detailSessionVersion) return@withLock
-                val newChapterId = updated.document.document.chapters.lastOrNull()?.chapterId
+                val newChapterId = updated.document.document.chapters
+                    .firstOrNull { it.chapterId !in existingIds }
+                    ?.chapterId
                 _uiState.update {
                     it.copy(detail = updated, pendingChapterId = newChapterId)
                 }
@@ -178,21 +211,87 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun setCover(uri: Uri) {
+    /** 复用统一源图加载逻辑准备封面裁剪，完整展示原图并纠正 EXIF 方向。 */
+    fun prepareCoverCrop(uri: String) {
+        if (_uiState.value.detail == null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(coverCropBusy = true, message = null) }
+            imageImportService.loadCropSource(uri).fold(
+                onSuccess = { source ->
+                    val previous = _uiState.value.coverCropSource
+                    _uiState.update {
+                        it.copy(coverCropSource = source, coverCropBusy = false)
+                    }
+                    previous?.takeIf { it !== source }.recycleLater(viewModelScope)
+                },
+                onFailure = { error ->
+                    _uiState.update {
+                        it.copy(
+                            coverCropBusy = false,
+                            message = error.message ?: "封面图片读取失败",
+                        )
+                    }
+                },
+            )
+        }
+    }
+
+    fun cancelCoverCrop() {
+        val source = _uiState.value.coverCropSource
+        _uiState.update { it.copy(coverCropSource = null, coverCropBusy = false) }
+        source.recycleLater(viewModelScope)
+    }
+
+    fun confirmCoverCrop(rect: WritingImageCropRect) {
+        val state = _uiState.value
+        if (state.coverCropBusy) return
+        val source = state.coverCropSource ?: return
+        val bookId = state.detail?.book?.bookId ?: return
         val session = detailSessionVersion
-        val bookId = _uiState.value.detail?.book?.bookId ?: return
-        runOperation(busy = true) {
-            operationMutex.withLock {
-                if (session != detailSessionVersion) return@withLock
-                val bytes = withContext(Dispatchers.IO) {
-                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw IllegalStateException("无法读取封面图片")
+        viewModelScope.launch {
+            _uiState.update { it.copy(coverCropBusy = true) }
+            val bytes = runCatching {
+                withContext(Dispatchers.Default) {
+                    imageImportService.cropToJpegBytes(source, rect, maxOutputEdge = 1600)
                 }
-                val detail = coverService.setCover(bookId, bytes).getOrThrow()
-                if (session != detailSessionVersion) return@withLock
-                _uiState.update { it.copy(detail = detail, message = "封面已更新") }
+            }.getOrElse { error ->
+                _uiState.update {
+                    it.copy(
+                        coverCropBusy = false,
+                        message = error.message ?: "封面裁剪失败",
+                    )
+                }
+                return@launch
+            }
+            try {
+                operationMutex.withLock {
+                    if (session != detailSessionVersion) return@withLock
+                    val detail = coverService.setCover(bookId, bytes).getOrThrow()
+                    if (session != detailSessionVersion) return@withLock
+                    _uiState.update {
+                        it.copy(
+                            detail = detail,
+                            coverCropSource = null,
+                            coverCropBusy = false,
+                            message = "封面已更新",
+                        )
+                    }
+                    source.recycleLater(viewModelScope)
+                }
+            } catch (error: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        coverCropBusy = false,
+                        message = error.message ?: "封面保存失败",
+                    )
+                }
             }
         }
+    }
+
+    override fun onCleared() {
+        _uiState.value.coverCropSource?.recycle()
+        super.onCleared()
     }
 
     fun consumeMessage() {
@@ -231,5 +330,27 @@ class WritingViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(loading = false, busy = false) }
             }
         }
+    }
+
+    /**
+     * 每部作品仅在首次检测到无「作品相关」章节时自动补齐默认 4 项，
+     * 初始化后写入标记，用户主动删除全部相关章节时不会反复重建。
+     */
+    private suspend fun ensureRelatedInitialized(detail: WritingDetail): WritingDetail {
+        val bookId = detail.book.bookId
+        val key = "$KEY_PREFIX_INITIALIZED$bookId"
+        if (relatedInitPrefs.getBoolean(key, false)) return detail
+        if (detail.relatedChapters.isNotEmpty()) {
+            relatedInitPrefs.edit().putBoolean(key, true).apply()
+            return detail
+        }
+        val initialized = catalog.ensureDefaultRelatedChapters(bookId).getOrElse { return detail }
+        relatedInitPrefs.edit().putBoolean(key, true).apply()
+        return initialized
+    }
+
+    private companion object {
+        const val PREFS_RELATED_INIT = "writing_related_init"
+        const val KEY_PREFIX_INITIALIZED = "initialized_"
     }
 }

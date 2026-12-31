@@ -168,4 +168,22 @@ class UpdateMirrorPolicyTest {
         )
         assertTrue(sources.isEmpty())
     }
+
+    @Test
+    fun prioritizesHighFreshnessRawMirrorsBeforeJsDelivrFallbacks() {
+        val sources = UpdateMirrorPolicy.METADATA_SOURCES
+        val firstJsDelivrIndex = sources.indexOfFirst { it.id.startsWith("jsdelivr-") }
+        assertTrue("应包含 jsDelivr 兜底源", firstJsDelivrIndex > 0)
+
+        val leadingSources = sources.take(firstJsDelivrIndex)
+        assertTrue(
+            "jsDelivr 之前应全部为高新鲜度 raw 镜像源",
+            leadingSources.all { it.isHighFreshness && it.url.contains("raw.githubusercontent.com") },
+        )
+        val jsDelivrSources = sources.filter { it.id.startsWith("jsdelivr-") }
+        assertEquals(3, jsDelivrSources.size)
+        assertTrue(jsDelivrSources.none { it.isHighFreshness })
+        assertTrue(sources.last().isGitHubApi)
+        assertTrue(sources.last().isHighFreshness)
+    }
 }

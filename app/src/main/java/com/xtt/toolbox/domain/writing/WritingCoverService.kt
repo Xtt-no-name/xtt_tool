@@ -1,7 +1,6 @@
 package com.xtt.toolbox.domain.writing
 
 import com.xtt.toolbox.data.content.ContentHash
-import com.xtt.toolbox.data.repository.BookRepository
 import com.xtt.toolbox.domain.content.BookResource
 import com.xtt.toolbox.domain.content.BookResourceKind
 import com.xtt.toolbox.domain.content.ExtractedResource

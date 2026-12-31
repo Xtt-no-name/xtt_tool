@@ -17,8 +17,4 @@ object TextOffsets {
     /** 将 CRLF 和单独的 CR 统一为 LF；返回的新字符串才是偏移量的基准。 */
     fun normalizeNewlines(text: String): String =
         text.replace("\r\n", "\n").replace('\r', '\n')
-
-    /** 判断偏移是否落在规范化文本的合法范围内（允许 offset == text.length）。 */
-    fun isValidOffset(text: String, offset: Int): Boolean =
-        offset in 0..text.length
 }

@@ -48,7 +48,6 @@ import com.xtt.toolbox.data.model.ShelfType
 import com.xtt.toolbox.data.model.SourceType
 import com.xtt.toolbox.domain.reading.ShelfActivityOrdering
 import com.xtt.toolbox.ui.components.AppActionMenu
-import com.xtt.toolbox.ui.components.AppActionMenuItem
 import com.xtt.toolbox.ui.components.AppConfirmDialog
 import com.xtt.toolbox.ui.components.AppIconButton
 import com.xtt.toolbox.ui.components.BookIcon
@@ -68,6 +67,8 @@ import com.xtt.toolbox.ui.shelf.ShelfGroupGridTile
 import com.xtt.toolbox.ui.shelf.ShelfGroupNameDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupPickerDialog
 import com.xtt.toolbox.ui.shelf.ShelfGroupRow
+import com.xtt.toolbox.ui.editorial.EditorialReadingEntry
+import com.xtt.toolbox.ui.editorial.EditorialReadingShelfContent
 import com.xtt.toolbox.ui.theme.isModern
 import com.xtt.toolbox.ui.theme.xttDesign
 
@@ -88,8 +89,15 @@ fun ReadingShelfScreen(
     onToggleGroupHidden: (ShelfGroup, Boolean) -> Unit = { _, _ -> },
     onAssignBookGroup: (Book, String?) -> Unit = { _, _ -> },
     onToggleBookHidden: (Book, Boolean) -> Unit = { _, _ -> },
+    gridView: Boolean? = null,
+    onGridViewChange: ((Boolean) -> Unit)? = null,
 ) {
-    var isGridView by rememberSaveable { mutableStateOf(true) }
+    var localGridView by rememberSaveable { mutableStateOf(true) }
+    val isGridView = gridView ?: localGridView
+    val setGridView: (Boolean) -> Unit = { next ->
+        localGridView = next
+        onGridViewChange?.invoke(next)
+    }
     var pendingDelete by remember { mutableStateOf<Book?>(null) }
     var groupPickerBook by remember { mutableStateOf<Book?>(null) }
     var createGroupVisible by remember { mutableStateOf(false) }
@@ -123,6 +131,34 @@ fun ReadingShelfScreen(
         }
     }
 
+    if (design.isModern) {
+        EditorialReadingShelfContent(
+            visibleBooks = visibleBooks,
+            shelfGroups = shelfGroups,
+            entries = entries.map { entry ->
+                when (entry) {
+                    is ShelfEntry.GroupItem -> EditorialReadingEntry.GroupItem(entry.group, entry.books)
+                    is ShelfEntry.BookItem -> EditorialReadingEntry.BookItem(entry.book)
+                }
+            },
+            coverPaths = coverPaths,
+            isGridView = isGridView,
+            importInProgress = importInProgress,
+            onModeChange = setGridView,
+            onCreateGroup = { createGroupVisible = true },
+            onImport = onImport,
+            onOpenBook = onOpenBook,
+            onPickGroup = { groupPickerBook = it },
+            onClearGroup = { onAssignBookGroup(it, null) },
+            onToggleBookHidden = { onToggleBookHidden(it, !it.isHidden) },
+            onDeleteBook = { pendingDelete = it },
+            onOpenGroup = { openedGroup = it },
+            onRenameGroup = { renamingGroup = it },
+            onToggleGroupHidden = { onToggleGroupHidden(it, !it.isHidden) },
+            onDeleteGroup = { deletingGroup = it },
+            modifier = modifier,
+        )
+    } else {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -177,7 +213,7 @@ fun ReadingShelfScreen(
                         }
                         ViewModeToggle(
                             isGrid = isGridView,
-                            onModeChange = { isGridView = it },
+                            onModeChange = setGridView,
                         )
                     }
                 }
@@ -205,7 +241,7 @@ fun ReadingShelfScreen(
                             }
                             ViewModeToggle(
                                 isGrid = isGridView,
-                                onModeChange = { isGridView = it },
+                                onModeChange = setGridView,
                             )
                         }
                     },
@@ -309,6 +345,7 @@ fun ReadingShelfScreen(
                 }
             }
         }
+    }
     }
 
     pendingDelete?.let { book ->

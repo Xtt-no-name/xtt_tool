@@ -1,5 +1,6 @@
 package com.xtt.toolbox.ui.writing
 
+import com.xtt.toolbox.data.model.ChapterSection
 import com.xtt.toolbox.domain.writing.WritingImageCropRect
 
 /**
@@ -18,6 +19,7 @@ data class WritingEditorCallbacks(
     val onShowFormatBarChange: (Boolean) -> Unit,
     val onShowQuickBarChange: (Boolean) -> Unit,
     val onAutoPairChange: (Boolean) -> Unit,
+    val onJumpToEndOnEnterChange: (Boolean) -> Unit = {},
     val excludePunctuation: Boolean,
     val onExcludePunctuationChange: (Boolean) -> Unit,
     val onInsertPunctuation: (String) -> Unit,
@@ -49,4 +51,19 @@ data class WritingEditorCallbacks(
      * 回退到 onTextChange，保证既有调用方无需改动即可编译。
      */
     val onTextChangeWithBias: ((String, Int, Int, Boolean, Boolean) -> Unit)? = null,
+    val onRefreshCatalog: () -> Unit = {},
+    val onSelectCatalogChapter: (String) -> Unit = {},
+    val onSwitchTab: (String) -> Unit = {},
+    val onCloseTab: (String) -> Unit = {},
+    val onMoveTab: (Int, Int) -> Unit = { _, _ -> },
+    val onCreateVolume: (String) -> Unit = {},
+    val onRenameVolume: (String, String) -> Unit = { _, _ -> },
+    val onDeleteVolume: (String) -> Unit = {},
+    val onCreateChapter: (String, String?, ChapterSection, () -> Unit) -> Unit = { _, _, _, _ -> },
+    val onRenameChapter: (String, String) -> Unit = { _, _ -> },
+    val onDeleteChapter: (String) -> Unit = {},
+    val onMoveChapter: (String, String?) -> Unit = { _, _ -> },
+    val onMoveChapterUp: (String) -> Unit = {},
+    val onMoveChapterDown: (String) -> Unit = {},
+    val coverPath: String? = null,
 )

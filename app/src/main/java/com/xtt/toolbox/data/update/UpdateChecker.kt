@@ -59,10 +59,14 @@ object UpdateChecker {
         checkWithFetcher(currentVersion, currentVersionCode) { source -> requestUrl(source) }
 
     /**
-     * 可注入 fetcher 的检查实现，便于纯 JVM 单元测试验证故障转移。
+     * 可注入 fetcher 的检查实现，便于纯 JVM 单元测试验证故障转移与高新鲜度复核。
      *
-     * fetcher 抛出 IOException 或返回无法解析的内容时继续尝试下一个源；
-     * 一旦遇到 SecurityException 立即终止，避免掩盖权限问题。
+     * 策略：
+     * 1. 高新鲜度源（如 raw 镜像、GitHub 官方）返回合法结果后可直接采纳；
+     * 2. 若首先命中的是长缓存 CDN 源（isHighFreshness == false），先保留为候选结果，
+     *    跳过同级慢缓存源并继续向后续高新鲜度源复核，最终按最大合法 versionCode 择优，
+     *    避免 12 小时边缘缓存遮蔽刚发布的新版本；
+     * 3. 一旦遇到 SecurityException 立即终止，避免掩盖权限问题。
      */
     internal fun checkWithFetcher(
         currentVersion: String,
@@ -70,7 +74,15 @@ object UpdateChecker {
         sources: List<UpdateMetadataSource> = UpdateMirrorPolicy.METADATA_SOURCES,
         fetcher: (UpdateMetadataSource) -> String,
     ): UpdateCheckResult {
+        var bestResult: UpdateCheckResult? = null
+        var bestVersionCode = -1
+
         for (source in sources) {
+            // 已经从长缓存源拿到兜底结果时，不再重复探测其他慢缓存源，只向高新鲜度源复核。
+            if (bestResult != null && !source.isHighFreshness) {
+                continue
+            }
+
             val body = try {
                 fetcher(source)
             } catch (error: SecurityException) {
@@ -81,7 +93,7 @@ object UpdateChecker {
                 continue
             }
 
-            val result = try {
+            val parsed = try {
                 if (source.isGitHubApi) {
                     parseLatestRelease(body, currentVersion, currentVersionCode)
                 } else {
@@ -93,21 +105,40 @@ object UpdateChecker {
                 continue
             }
 
-            when (result) {
-                is UpdateCheckResult.UpToDate -> return UpdateCheckResult.UpToDate(
-                    currentVersion = result.currentVersion,
-                    latestVersion = result.latestVersion,
-                    latestVersionCode = result.latestVersionCode,
+            val candidate = when (parsed) {
+                is UpdateCheckResult.UpToDate -> UpdateCheckResult.UpToDate(
+                    currentVersion = parsed.currentVersion,
+                    latestVersion = parsed.latestVersion,
+                    latestVersionCode = parsed.latestVersionCode,
                     sourceLabel = source.label,
                 )
 
-                is UpdateCheckResult.Available -> return result
+                is UpdateCheckResult.Available -> parsed
                 is UpdateCheckResult.Failure -> continue
+            }
+
+            val candidateVersionCode = when (candidate) {
+                is UpdateCheckResult.Available -> candidate.info.latestVersionCode
+                is UpdateCheckResult.UpToDate -> candidate.latestVersionCode
+                is UpdateCheckResult.Failure -> -1
+            }
+
+            val shouldReplace = bestResult == null ||
+                candidateVersionCode > bestVersionCode ||
+                (candidateVersionCode == bestVersionCode && source.isHighFreshness)
+            if (shouldReplace) {
+                bestResult = candidate
+                bestVersionCode = candidateVersionCode
+            }
+
+            // 命中高新鲜度源后立即返回当前最优结果，不再请求后续源。
+            if (source.isHighFreshness) {
+                return bestResult ?: candidate
             }
         }
 
         // 所有源都不可用时给出统一、可操作的中文提示。
-        return UpdateCheckResult.Failure(ALL_SOURCES_FAILED_MESSAGE)
+        return bestResult ?: UpdateCheckResult.Failure(ALL_SOURCES_FAILED_MESSAGE)
     }
 
     internal fun parseLatestRelease(

@@ -8,17 +8,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -61,7 +58,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xtt.toolbox.domain.content.BookBlockType
-import com.xtt.toolbox.domain.content.InlineSpan
 import com.xtt.toolbox.domain.writing.WritingChapterDraft
 import com.xtt.toolbox.domain.writing.WritingChapterImage
 import kotlinx.coroutines.Dispatchers
@@ -100,6 +96,7 @@ fun ImageChapterEditorBody(
     onConsumeInsertedImageFocus: () -> Unit,
     scrollState: androidx.compose.foundation.ScrollState,
     viewportHeight: Int,
+    preferTrailingOnEntry: Boolean = false,
     header: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -109,11 +106,12 @@ fun ImageChapterEditorBody(
     val focusRequesters = remember(draft.chapterId) { mutableMapOf<String, FocusRequester>() }
     // 记录当前持有焦点的文本分片，作为全局光标归属的唯一优先依据。
     var focusedNodeKey by remember(draft.chapterId) { mutableStateOf<String?>(null) }
-    val activeNodeKey = remember(nodes, focusedNodeKey, selectionStart) {
+    val activeNodeKey = remember(nodes, focusedNodeKey, selectionStart, preferTrailingOnEntry) {
         resolveActiveNodeKey(
             nodes = nodes.filterIsInstance<EditorNode.Text>(),
             offset = selectionStart,
             focusedKey = focusedNodeKey,
+            preferTrailing = preferTrailingOnEntry,
         )
     }
     val focusManager = LocalFocusManager.current
@@ -122,10 +120,13 @@ fun ImageChapterEditorBody(
 
     fun requester(key: String): FocusRequester = focusRequesters.getOrPut(key) { FocusRequester() }
 
-    fun focusTextAt(offset: Int) {
-        val target = nodes.filterIsInstance<EditorNode.Text>().firstOrNull {
-            offset in it.start..(it.start + it.text.length)
-        } ?: nodes.filterIsInstance<EditorNode.Text>().lastOrNull()
+    fun focusTextAt(offset: Int, preferTrailing: Boolean = false) {
+        val textNodes = nodes.filterIsInstance<EditorNode.Text>()
+        val target = if (preferTrailing) {
+            textNodes.lastOrNull { offset in it.start..(it.start + it.text.length) }
+        } else {
+            textNodes.firstOrNull { offset in it.start..(it.start + it.text.length) }
+        } ?: textNodes.lastOrNull()
         target?.let { requester(it.key).requestFocus() }
     }
 
@@ -140,7 +141,7 @@ fun ImageChapterEditorBody(
             withFrameNanos { }
             runCatching {
                 focusManager.clearFocus(force = true)
-                focusTextAt(selectionStart)
+                focusTextAt(selectionStart, preferTrailing = preferTrailingOnEntry)
             }
             initialFocusDone = true
         }
@@ -265,7 +266,7 @@ fun ImageChapterEditorBody(
                         SegmentVisualTransformation(
                             draft = draft,
                             nodeStart = node.start,
-                            text = displayText,
+                            sourceText = displayText,
                             textPrefix = if (hasLeadingBoundary) 1 else 0,
                             quoteColor = quoteColor,
                             matchColor = matchColor,
@@ -439,11 +440,10 @@ private fun WritingBlockImage(
         contentAlignment = Alignment.Center,
     ) {
         val bmp = bitmap
-        val canDraw = bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0
         val imageBitmap = remember(bmp) {
             bmp?.takeIf { !it.isRecycled && it.width > 0 && it.height > 0 }?.asImageBitmap()
         }
-        if (canDraw && bmp != null && imageBitmap != null) {
+        if (bmp != null && !bmp.isRecycled && bmp.width > 0 && bmp.height > 0 && imageBitmap != null) {
             Image(
                 bitmap = imageBitmap,
                 contentDescription = image.alt ?: "正文图片",
@@ -514,6 +514,7 @@ private fun resolveActiveNodeKey(
     nodes: List<EditorNode.Text>,
     offset: Int,
     focusedKey: String?,
+    preferTrailing: Boolean = false,
 ): String? {
     val focused = focusedKey?.let { key -> nodes.firstOrNull { it.key == key } }
     if (focused != null && offset in focused.start..(focused.start + focused.text.length)) {
@@ -524,13 +525,13 @@ private fun resolveActiveNodeKey(
     val interior = matches.firstOrNull { node ->
         node.start < offset && offset < node.start + node.text.length
     }
-    return (interior ?: matches.first()).key
+    return (interior ?: if (preferTrailing) matches.last() else matches.first()).key
 }
 
 private class SegmentVisualTransformation(
     private val draft: WritingChapterDraft,
     private val nodeStart: Int,
-    private val text: String,
+    private val sourceText: String,
     private val textPrefix: Int,
     private val quoteColor: androidx.compose.ui.graphics.Color,
     private val matchColor: androidx.compose.ui.graphics.Color,
@@ -538,15 +539,15 @@ private class SegmentVisualTransformation(
     private val findMatches: List<IntRange>,
     private val currentMatchIndex: Int,
 ) : VisualTransformation {
-    override fun filter(textValue: AnnotatedString): TransformedText {
+    override fun filter(text: AnnotatedString): TransformedText {
         val annotated = buildAnnotatedString {
-            append(text)
+            append(sourceText)
             val startLine = draft.text.substring(0, nodeStart.coerceIn(0, draft.text.length))
                 .count { it == '\n' }
             var offset = 0
-            text.split('\n').forEachIndexed { index, line ->
+            sourceText.split('\n').forEachIndexed { index, line ->
                 val start = offset
-                val end = (offset + line.length).coerceAtMost(text.length)
+                val end = (offset + line.length).coerceAtMost(sourceText.length)
                 when (draft.lineTypes.getOrNull(startLine + index)) {
                     BookBlockType.HEADING -> {
                         addStyle(
@@ -573,7 +574,7 @@ private class SegmentVisualTransformation(
             }
             draft.spans.forEach { span ->
                 val localStart = maxOf(span.start - nodeStart + textPrefix, 0)
-                val localEnd = minOf(span.end - nodeStart + textPrefix, text.length)
+                val localEnd = minOf(span.end - nodeStart + textPrefix, sourceText.length)
                 if (localEnd > localStart) {
                     addStyle(
                         SpanStyle(
@@ -587,7 +588,7 @@ private class SegmentVisualTransformation(
             }
             findMatches.forEachIndexed { index, range ->
                 val localStart = maxOf(range.first - nodeStart + textPrefix, 0)
-                val localEnd = minOf(range.last + 1 - nodeStart + textPrefix, text.length)
+                val localEnd = minOf(range.last + 1 - nodeStart + textPrefix, sourceText.length)
                 if (localEnd > localStart) {
                     addStyle(
                         SpanStyle(

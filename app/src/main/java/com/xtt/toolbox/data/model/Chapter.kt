@@ -32,6 +32,20 @@ enum class ChapterDetectionSource {
 }
 
 /**
+ * 章节所属分区。
+ *
+ * 正文目录章节参与作品分卷、正文章节数/总字数统计及 TXT/EPUB 导出；
+ * 作品相关章节用于存放作品设定、大纲、角色设定、灵感记录等创作资料。
+ */
+enum class ChapterSection {
+    /** 正文目录章节。 */
+    BODY,
+
+    /** 作品相关资料章节。 */
+    RELATED,
+}
+
+/**
  * 已持久化的章节。
  *
  * 文本定位约定（必须与阅读器、编辑器、批注模块一致）：
@@ -57,6 +71,8 @@ data class Chapter(
     val level: Int = 0,
     /** 所属分卷；null 表示未分卷。未分卷不创建虚拟分卷记录。 */
     val volumeId: String? = null,
+    /** 所属分区；默认正文目录，兼容既有书籍数据。 */
+    val section: ChapterSection = ChapterSection.BODY,
 ) {
     init {
         require(chapterId.isNotBlank()) { "chapterId 不能为空" }
@@ -68,5 +84,8 @@ data class Chapter(
         require(headingOffset in startOffset..endOffset) { "headingOffset 必须位于章节范围内" }
         require(confidence in 0f..1f) { "confidence 必须在 0f..1f 之间" }
         require(level >= 0) { "章节层级不能为负数" }
+        require(section != ChapterSection.RELATED || volumeId == null) {
+            "作品相关章节不能归属分卷"
+        }
     }
 }

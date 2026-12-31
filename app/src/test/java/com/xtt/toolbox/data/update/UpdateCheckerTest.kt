@@ -259,6 +259,136 @@ class UpdateCheckerTest {
         assertEquals(1, calls)
     }
 
+    @Test
+    fun staleCdnUpToDateDoesNotShadowNewerVersionFromHighFreshnessSource() {
+        val sources = listOf(
+            UpdateMetadataSource(
+                id = "jsdelivr-fastly",
+                label = "Fastly CDN",
+                url = "https://fastly.example/update.json",
+                isHighFreshness = false,
+            ),
+            UpdateMetadataSource(
+                id = "jsdelivr-cf",
+                label = "Cloudflare CDN",
+                url = "https://cf.example/update.json",
+                isHighFreshness = false,
+            ),
+            UpdateMetadataSource(
+                id = "ghfast-raw",
+                label = "国内实时源",
+                url = "https://ghfast.example/update.json",
+                isHighFreshness = true,
+            ),
+        )
+        val attempted = mutableListOf<String>()
+
+        val result = UpdateChecker.checkWithFetcher("1.0.6", 7, sources) { source ->
+            attempted += source.id
+            when (source.id) {
+                "jsdelivr-fastly" -> manifestJson(versionName = "1.0.6", versionCode = 7)
+                "ghfast-raw" -> manifestJson(versionName = "1.0.7", versionCode = 8)
+                else -> throw AssertionError("不应重复探测同级慢缓存源: ${source.id}")
+            }
+        }
+
+        assertTrue(result is UpdateCheckResult.Available)
+        val info = (result as UpdateCheckResult.Available).info
+        assertEquals("1.0.7", info.latestVersion)
+        assertEquals(8, info.latestVersionCode)
+        assertEquals("国内实时源", info.sourceLabel)
+        assertEquals(listOf("jsdelivr-fastly", "ghfast-raw"), attempted)
+    }
+
+    @Test
+    fun staleCdnOlderAvailableIsUpgradedByNewerHighFreshnessSource() {
+        val sources = listOf(
+            UpdateMetadataSource(
+                id = "jsdelivr-fastly",
+                label = "Fastly CDN",
+                url = "https://fastly.example/update.json",
+                isHighFreshness = false,
+            ),
+            UpdateMetadataSource(
+                id = "ghfast-raw",
+                label = "国内实时源",
+                url = "https://ghfast.example/update.json",
+                isHighFreshness = true,
+            ),
+        )
+
+        val result = UpdateChecker.checkWithFetcher("1.0.5", 6, sources) { source ->
+            when (source.id) {
+                "jsdelivr-fastly" -> manifestJson(versionName = "1.0.6", versionCode = 7)
+                else -> manifestJson(versionName = "1.0.7", versionCode = 8)
+            }
+        }
+
+        assertTrue(result is UpdateCheckResult.Available)
+        val info = (result as UpdateCheckResult.Available).info
+        assertEquals("1.0.7", info.latestVersion)
+        assertEquals(8, info.latestVersionCode)
+        assertEquals("国内实时源", info.sourceLabel)
+    }
+
+    @Test
+    fun keepsCdnResultWhenSubsequentHighFreshnessSourceFails() {
+        val sources = listOf(
+            UpdateMetadataSource(
+                id = "jsdelivr-fastly",
+                label = "Fastly CDN",
+                url = "https://fastly.example/update.json",
+                isHighFreshness = false,
+            ),
+            UpdateMetadataSource(
+                id = "github-api",
+                label = "GitHub 官方",
+                url = "https://api.github.com/repos/Xtt-no-name/xtt_tool/releases/latest",
+                isGitHubApi = true,
+                isHighFreshness = true,
+            ),
+        )
+
+        val result = UpdateChecker.checkWithFetcher("1.0.6", 7, sources) { source ->
+            when (source.id) {
+                "jsdelivr-fastly" -> manifestJson(versionName = "1.0.6", versionCode = 7)
+                else -> throw IOException("网络不可达")
+            }
+        }
+
+        assertTrue(result is UpdateCheckResult.UpToDate)
+        val upToDate = result as UpdateCheckResult.UpToDate
+        assertEquals("Fastly CDN", upToDate.sourceLabel)
+        assertEquals(7, upToDate.latestVersionCode)
+    }
+
+    @Test
+    fun highFreshnessUpToDateShortCircuitsWithoutQueryingFallbackSources() {
+        val sources = listOf(
+            UpdateMetadataSource(
+                id = "ghfast-raw",
+                label = "国内实时源",
+                url = "https://ghfast.example/update.json",
+                isHighFreshness = true,
+            ),
+            UpdateMetadataSource(
+                id = "jsdelivr-fastly",
+                label = "Fastly CDN",
+                url = "https://fastly.example/update.json",
+                isHighFreshness = false,
+            ),
+        )
+        val attempted = mutableListOf<String>()
+
+        val result = UpdateChecker.checkWithFetcher("1.0.7", 8, sources) { source ->
+            attempted += source.id
+            manifestJson(versionName = "1.0.7", versionCode = 8)
+        }
+
+        assertTrue(result is UpdateCheckResult.UpToDate)
+        assertEquals(listOf("ghfast-raw"), attempted)
+    }
+
     private fun assertManifestFailure(json: String, keyword: String) {
         val result = UpdateChecker.parseUpdateManifest(json, "1.0.5", 6)
         assertTrue(result is UpdateCheckResult.Failure)

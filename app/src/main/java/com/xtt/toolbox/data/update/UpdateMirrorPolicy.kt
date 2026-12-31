@@ -2,12 +2,13 @@ package com.xtt.toolbox.data.update
 
 import java.net.URI
 
-/** 更新清单来源，用于按顺序做多源故障转移。 */
+/** 更新清单来源，用于按顺序做多源故障转移与高新鲜度复核。 */
 data class UpdateMetadataSource(
     val id: String,
     val label: String,
     val url: String,
     val isGitHubApi: Boolean = false,
+    val isHighFreshness: Boolean = isGitHubApi,
 )
 
 /** 可供用户选择的 APK 下载线路。 */
@@ -35,30 +36,47 @@ object UpdateMirrorPolicy {
 
     val METADATA_SOURCES: List<UpdateMetadataSource> = listOf(
         UpdateMetadataSource(
+            id = "ghfast-raw",
+            label = "国内实时源（镜像 1）",
+            url = "https://ghfast.top/https://raw.githubusercontent.com/$REPOSITORY/main/update.json",
+            isHighFreshness = true,
+        ),
+        UpdateMetadataSource(
+            id = "ghproxy-com-raw",
+            label = "国内实时源（镜像 2）",
+            url = "https://gh-proxy.com/https://raw.githubusercontent.com/$REPOSITORY/main/update.json",
+            isHighFreshness = true,
+        ),
+        UpdateMetadataSource(
+            id = "ghproxy-net-raw",
+            label = "国内实时源（镜像 3）",
+            url = "https://ghproxy.net/https://raw.githubusercontent.com/$REPOSITORY/main/update.json",
+            isHighFreshness = true,
+        ),
+        UpdateMetadataSource(
             id = "jsdelivr-fastly",
             label = "国内加速源（Fastly CDN）",
             url = "https://fastly.jsdelivr.net/gh/$REPOSITORY@main/update.json",
+            isHighFreshness = false,
         ),
         UpdateMetadataSource(
             id = "jsdelivr-cf",
             label = "国内加速源（Cloudflare CDN）",
             url = "https://testingcf.jsdelivr.net/gh/$REPOSITORY@main/update.json",
+            isHighFreshness = false,
         ),
         UpdateMetadataSource(
             id = "jsdelivr-main",
             label = "国内加速源（jsDelivr）",
             url = "https://cdn.jsdelivr.net/gh/$REPOSITORY@main/update.json",
-        ),
-        UpdateMetadataSource(
-            id = "ghfast-raw",
-            label = "国内加速源（镜像）",
-            url = "https://ghfast.top/https://raw.githubusercontent.com/$REPOSITORY/main/update.json",
+            isHighFreshness = false,
         ),
         UpdateMetadataSource(
             id = "github-api",
             label = "GitHub 官方",
             url = "https://api.github.com/repos/$REPOSITORY/releases/latest",
             isGitHubApi = true,
+            isHighFreshness = true,
         ),
     )
 

@@ -1321,11 +1321,11 @@ private fun ReaderTopBar(
             MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
         },
         tonalElevation = if (design.isModern) 0.dp else 2.dp,
-        shadowElevation = if (design.isModern && !design.isDark) 4.dp else 0.dp,
+        shadowElevation = 0.dp,
         border = if (design.isModern) {
             BorderStroke(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
             )
         } else {
             null
@@ -1376,22 +1376,18 @@ private fun ReaderBottomBar(
     val design = MaterialTheme.xttDesign
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = if (design.isModern) {
-            RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-        } else {
-            RoundedCornerShape(0.dp)
-        },
+        shape = RoundedCornerShape(0.dp),
         color = if (design.isModern) {
             MaterialTheme.colorScheme.surface
         } else {
             MaterialTheme.colorScheme.surface.copy(alpha = 0.97f)
         },
         tonalElevation = if (design.isModern) 0.dp else 3.dp,
-        shadowElevation = if (design.isModern && !design.isDark) 8.dp else 0.dp,
+        shadowElevation = 0.dp,
         border = if (design.isModern) {
             BorderStroke(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                width = 0.75.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
             )
         } else {
             null

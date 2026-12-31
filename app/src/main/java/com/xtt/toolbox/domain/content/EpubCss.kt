@@ -2,7 +2,6 @@ package com.xtt.toolbox.domain.content
 
 import org.w3c.dom.Document
 import org.w3c.dom.Element
-import org.w3c.dom.Node
 
 /**
  * 少量、确定性的 EPUB CSS 支持。
@@ -124,8 +123,6 @@ object EpubCss {
             it.hasTextLayout || it.hasImageLayout || it.listItem
         }
     }
-
-    fun isBlockTag(tag: String): Boolean = tag.lowercase() in BLOCK_TAGS
 
     data class InlineFlags(
         val bold: Boolean = false,
@@ -309,8 +306,4 @@ object EpubCss {
     private val ITALIC_TAGS = setOf("em", "i")
     private val UNDERLINE_TAGS = setOf("u", "ins")
     private val STRIKE_TAGS = setOf("s", "del", "strike")
-    private val BLOCK_TAGS = setOf(
-        "p", "li", "blockquote", "pre", "div", "section", "article",
-        "h1", "h2", "h3", "h4", "h5", "h6",
-    )
 }

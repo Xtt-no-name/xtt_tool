@@ -266,41 +266,6 @@ fun DeleteIcon(modifier: Modifier = Modifier.size(24.dp), tint: Color = LocalCon
     }
 }
 
-@Composable
-fun FileIcon(modifier: Modifier = Modifier.size(24.dp), tint: Color = LocalContentColor.current) {    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val line = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.26f, h * 0.14f),
-            size = Size(w * 0.48f, h * 0.72f),
-            cornerRadius = CornerRadius(w * 0.05f),
-            style = line,
-        )
-        drawLine(tint, Offset(w * 0.37f, h * 0.36f), Offset(w * 0.63f, h * 0.36f), 1.5.dp.toPx(), cap = StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.37f, h * 0.52f), Offset(w * 0.63f, h * 0.52f), 1.5.dp.toPx(), cap = StrokeCap.Round)
-    }
-}
-
-@Composable
-fun SunIcon(modifier: Modifier = Modifier.size(24.dp), tint: Color = LocalContentColor.current) {
-    Canvas(modifier) {
-        val w = size.width
-        val h = size.height
-        val line = Stroke(1.7.dp.toPx(), cap = StrokeCap.Round)
-        drawCircle(tint, radius = w * 0.17f, center = Offset(w * 0.5f, h * 0.5f), style = line)
-        listOf(0f, 45f, 90f, 135f, 180f, 225f, 270f, 315f).forEach { angle ->
-            val rad = Math.toRadians(angle.toDouble())
-            val startX = w * 0.5f + (w * 0.27f) * kotlin.math.cos(rad).toFloat()
-            val startY = h * 0.5f + (h * 0.27f) * kotlin.math.sin(rad).toFloat()
-            val endX = w * 0.5f + (w * 0.37f) * kotlin.math.cos(rad).toFloat()
-            val endY = h * 0.5f + (h * 0.37f) * kotlin.math.sin(rad).toFloat()
-            drawLine(tint, Offset(startX, startY), Offset(endX, endY), 1.5.dp.toPx(), cap = StrokeCap.Round)
-        }
-    }
-}
-
 /** 智能排版：首行缩进 + 段落分行。 */
 @Composable
 fun SmartFormatIcon(modifier: Modifier = Modifier.size(24.dp), tint: Color = LocalContentColor.current) {
@@ -651,6 +616,66 @@ fun MoreVertIcon(modifier: Modifier = Modifier.size(20.dp), tint: Color = LocalC
         val radius = w * 0.075f
         listOf(0.28f, 0.5f, 0.72f).forEach { y ->
             drawCircle(tint, radius = radius, center = Offset(w * 0.5f, h * y))
+        }
+    }
+}
+
+/** 编辑器目录图标：线性圆角文档页配三条目录线。 */
+@Composable
+fun CatalogPageIcon(modifier: Modifier = Modifier.size(20.dp), tint: Color = LocalContentColor.current) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.7.dp.toPx()
+        val line = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        drawRoundRect(
+            color = tint,
+            topLeft = Offset(w * 0.20f, h * 0.14f),
+            size = Size(w * 0.60f, h * 0.72f),
+            cornerRadius = CornerRadius(w * 0.10f),
+            style = line,
+        )
+        listOf(0.36f, 0.52f, 0.68f).forEach { y ->
+            drawLine(
+                color = tint,
+                start = Offset(w * 0.34f, h * y),
+                end = Offset(w * 0.66f, h * y),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/** 下拉展开箭头图标。 */
+@Composable
+fun ChevronDownIcon(modifier: Modifier = Modifier.size(18.dp), tint: Color = LocalContentColor.current) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.7.dp.toPx()
+        val path = Path().apply {
+            moveTo(w * 0.24f, h * 0.38f)
+            lineTo(w * 0.50f, h * 0.64f)
+            lineTo(w * 0.76f, h * 0.38f)
+        }
+        drawPath(path, tint, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/** 拖拽排序六点手柄图标。 */
+@Composable
+fun DragHandleIcon(modifier: Modifier = Modifier.size(18.dp), tint: Color = LocalContentColor.current) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val radius = w * 0.068f
+        val xs = listOf(0.36f, 0.64f)
+        val ys = listOf(0.28f, 0.50f, 0.72f)
+        xs.forEach { x ->
+            ys.forEach { y ->
+                drawCircle(tint, radius = radius, center = Offset(w * x, h * y))
+            }
         }
     }
 }
